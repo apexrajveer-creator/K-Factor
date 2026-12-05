@@ -21,7 +21,7 @@ const state = {
   // board view
   flipped: false, selected: null,
   // engine analysis
-  analysis: null, depth: 25, activeRank: null, hoverRank: null, previewPly: null,
+  analysis: null, assessment: null, depth: 25, activeRank: null, hoverRank: null, previewPly: null,
   analysing: false, explaining: false, controller: null,
   // playing against Stockfish
   game: { active: false, over: false, player: "white", elo: 1800, resigned: null, thinking: false, id: 0 },
@@ -443,7 +443,7 @@ $("board").addEventListener("pointercancel", (e) => endDrag(e, true));
 
 // ---------------------------------------------------------------- analysis (streamed)
 function clearAnalysis() {
-  Object.assign(state, { analysis: null, activeRank: null, hoverRank: null, previewPly: null });
+  Object.assign(state, { analysis: null, assessment: null, activeRank: null, hoverRank: null, previewPly: null });
   $("candidates").innerHTML = "";
   $("moves-empty").hidden = false;
   $("engine-meta").textContent = "";
@@ -498,7 +498,10 @@ async function analyse() {
         renderCandidates();
         renderEval();
         renderArrows();
-        if (msg.final) $("engine-meta").textContent = `${msg.engine} · depth ${msg.depth_reached} · ${msg.elapsed_seconds}s`;
+        if (msg.final) {
+          $("engine-meta").textContent = `${msg.engine} · depth ${msg.depth_reached} · ${msg.elapsed_seconds}s`;
+          loadAssessment(fen);
+        }
       }
     }
   } catch (err) {
@@ -513,6 +516,17 @@ async function analyse() {
       updateCoachState();
     }
   }
+}
+
+// Position type, static/dynamic features, the opponent's idea and the principles (one extra short search).
+async function loadAssessment(fen) {
+  try {
+    const res = await api("/api/assessment", { fen, depth: state.depth });
+    const data = await res.json();
+    if (fen !== state.fen) return;
+    state.assessment = data;
+    renderInsights();
+  } catch { /* the insights simply show without the assessment */ }
 }
 
 const NAG_CLASS = { "!!": "brilliant", "!": "only", "?!": "inaccuracy", "?": "mistake", "??": "blunder" };
@@ -583,6 +597,8 @@ function renderInsights() {
   if (!p) { box.innerHTML = ""; return; }
   const byLabel = Object.fromEntries(p.rows.map((r) => [r.label, r]));
   const cards = [];
+  const s = state.assessment;
+  if (s) cards.push(assessmentCard(s));
   const material = byLabel["Points (Q9 R5 B3 N3 P1)"];
   const glance = [...p.notes];
   if (material && material.white !== material.black) glance.unshift(`Material ${material.white} – ${material.black}`);
@@ -591,7 +607,7 @@ function renderInsights() {
   }
   if (p.concepts && p.concepts.length) {
     const items = p.concepts.map((c) =>
-      `<div class="concept"><div>${escapeHtml(c.text)}</div><div class="concept-def">${escapeHtml(c.definition)}</div></div>`).join("");
+      `<div class="concept"><div>${escapeHtml(c.text)} <span class="kind kind-${c.kind}">${c.kind}</span></div><div class="concept-def">${escapeHtml(c.definition)}</div></div>`).join("");
     cards.push(`<div class="card"><div class="card-title">Strategic concepts</div>${items}</div>`);
   }
   for (const [label, title] of INSIGHTS) {
@@ -612,6 +628,27 @@ function renderInsights() {
     const cell = (v) => `<td class="${v === NONE ? "none" : ""}">${escapeHtml(v)}</td>`;
     return `${head}<tr><td>${escapeHtml(r.label)}</td>${cell(r.white)}${cell(r.black)}</tr>`;
   }).join("");
+}
+
+function assessmentCard(s) {
+  const types = s.types.map((t) =>
+    `<li><span class="ptype ptype-${t.key}">${escapeHtml(t.label)}${t.side ? ` · ${escapeHtml(t.side)}` : ""}</span> <span class="concept-def">${escapeHtml(t.reason)}</span></li>`).join("");
+  let idea = `<div class="concept-def">Not available (the side to move is in check).</div>`;
+  if (s.threat) {
+    const th = s.threat;
+    const line = th.line_san.join(" ");
+    idea = th.kind === "plan"
+      ? `<div>No serious threat. ${escapeHtml(th.by)}'s most useful move would be <b>${escapeHtml(th.san)}</b>.</div>`
+      : `<div><b>${escapeHtml(th.by)} threatens ${escapeHtml(th.san)}</b> (${escapeHtml(th.kind)}): ignoring it gives ${escapeHtml(th.score.text)} instead of ${escapeHtml(th.current.text)}.</div>`;
+    idea += `<div class="concept-def">Line: ${escapeHtml(line)}</div>`;
+  }
+  const principles = s.principles.map((x) => `<li>${escapeHtml(x)}</li>`).join("");
+  return `<div class="card assessment">
+    <div class="card-title">Position type · ${escapeHtml(s.phase)}</div><ul class="ptypes">${types}</ul>
+    <div class="card-title">The opponent's idea</div>${idea}
+    <div class="card-title">Direction of play</div><div>${escapeHtml(s.direction_text.charAt(0).toUpperCase() + s.direction_text.slice(1))}</div>
+    <details class="principles"><summary>${escapeHtml(s.principles_title)}</summary><ul>${principles}</ul></details>
+  </div>`;
 }
 
 function insightCard(title, white, black) {

@@ -19,6 +19,7 @@ from .errors import (
     InvalidFENError,
 )
 from .judgement import Judgement, evaluation_symbol, is_sacrifice, judge_move, win_chance
+from .threat import Threat, find_threat
 from .stockfish import StockfishEngine
 
 __all__ = [
@@ -26,6 +27,6 @@ __all__ = [
     "iter_analyse_position", "parse_fen", "verdict",
     "DEFAULT_CANDIDATES", "DEFAULT_DEPTH", "EngineSettings", "engine_settings",
     "ChessEngineError", "EngineError", "EngineNotFoundError", "IllegalPositionError",
-    "InvalidFENError", "Judgement", "evaluation_symbol", "is_sacrifice", "judge_move", "win_chance",
+    "InvalidFENError", "Judgement", "Threat", "find_threat", "evaluation_symbol", "is_sacrifice", "judge_move", "win_chance",
     "StockfishEngine",
 ]

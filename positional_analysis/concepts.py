@@ -72,6 +72,38 @@ VOCABULARY: dict[str, Term] = {
     "opposite_coloured_bishops": Term("opposite-coloured bishops",
         "Each side has one bishop and they move on different colours. Drawish in endgames, but in the "
         "middlegame they favour the attacker, since neither bishop can contest the other's squares."),
+    # -- more detected features (from the owner's keyword list, checked mechanically) --
+    "connected_passed_pawns": Term("connected passed pawns",
+        "Two passed pawns on neighbouring files. They protect each other as they advance and are often "
+        "stronger than a piece in the endgame."),
+    "outside_passed_pawn": Term("outside passed pawn",
+        "A passed pawn on a wing far from the other pawns. It drags the enemy king away, so the other side's "
+        "pawns fall."),
+    "locked_centre": Term("locked centre",
+        "The d- and e-pawns are blocked head to head. Play moves to the wings, usually with pawn storms aimed "
+        "where one's pawn chain points."),
+    "open_centre": Term("open centre",
+        "Few or no pawns on the d- and e-files. Piece activity, development and king safety matter most."),
+    "development_lead": Term("lead in development",
+        "More pieces developed and the king safer than the opponent's. A temporary advantage: it must be used "
+        "quickly, usually by opening lines, before the opponent catches up."),
+    "king_in_centre": Term("king in the centre",
+        "A king still on its central files with open or half-open central lines in front of it, while the "
+        "enemy queen is on the board."),
+    "rook_on_seventh": Term("rook on the seventh rank",
+        "A rook on the opponent's second rank, attacking pawns from the side and confining the enemy king."),
+    "doubled_rooks": Term("doubled rooks",
+        "Two rooks on the same open or half-open file, supporting each other to break through on it."),
+    "fianchetto": Term("fianchettoed bishop",
+        "A bishop developed on b2/g2 (b7/g7) behind a pawn moved one square, aiming down the long diagonal."),
+    "knight_on_rim": Term("knight on the rim",
+        "A knight on the a- or h-file, where it controls few squares; it often needs a route back to the centre."),
+    "back_rank_weakness": Term("back-rank weakness",
+        "A king on its back rank with no escape square, while the opponent still has a rook or queen: a check "
+        "on the back rank may be mate."),
+    "loose_piece": Term("loose piece",
+        "A piece that no other piece defends. Loose pieces are the usual targets of forks and double attacks."),
+    # -- idea terms: the coach may use these whenever the engine lines support them --
     "prophylaxis": Term("prophylaxis",
         "A move that prevents the opponent's plan before it starts, instead of pursuing your own."),
     "pawn_break": Term("pawn break",
@@ -81,10 +113,43 @@ VOCABULARY: dict[str, Term] = {
     "zwischenzug": Term("zwischenzug",
         "An in-between move: instead of the expected recapture or reply, a stronger move (often a check or "
         "threat) is inserted first."),
+    "worst_placed_piece": Term("worst-placed piece",
+        "The piece doing least for its side. Improving it is often the best plan when nothing is urgent."),
+    "two_weaknesses": Term("principle of two weaknesses",
+        "One weakness can usually be defended; attacking a second one, far from the first, overstretches the defence."),
+    "counterplay": Term("counterplay",
+        "Active threats by the side under pressure that force the opponent to react instead of pressing on."),
+    "compensation": Term("compensation",
+        "Advantages such as activity, initiative or king attack that make up for missing material."),
+    "static_advantage": Term("static advantage",
+        "A lasting plus (better structure, weak enemy squares, a better minor piece) that does not need "
+        "immediate action."),
+    "dynamic_advantage": Term("dynamic advantage",
+        "A temporary plus (development, initiative, active pieces, an exposed enemy king) that must be used "
+        "before it disappears."),
+    "blockade": Term("blockade",
+        "Putting a piece, ideally a knight, on the square in front of an enemy passed or isolated pawn to stop it."),
+    "overprotection": Term("overprotection",
+        "Defending a key square or point more times than it is attacked, so the defending pieces stay free."),
+    "simplification": Term("simplification",
+        "Exchanging pieces to reach a position that is easier to play, usually when ahead."),
 }
 
 # Terms the coach may use freely because they describe ideas, not board structures.
-GENERAL_TERMS = ["prophylaxis", "pawn_break", "initiative", "zwischenzug"]
+GENERAL_TERMS = ["prophylaxis", "pawn_break", "initiative", "zwischenzug", "worst_placed_piece", "two_weaknesses",
+                 "counterplay", "compensation", "static_advantage", "dynamic_advantage", "blockade",
+                 "overprotection", "simplification"]
+
+# Detected terms that describe temporary, activity-based features; the rest are long-term (static).
+DYNAMIC_TERMS = {"opposite_side_castling", "open_file_control", "development_lead", "king_in_centre",
+                 "rook_on_seventh", "doubled_rooks", "knight_on_rim", "back_rank_weakness", "loose_piece"}
+
+
+def term_kind(key: str) -> str:
+    """'idea' for free idea terms, 'dynamic' for temporary features, 'static' for lasting ones."""
+    if key in GENERAL_TERMS:
+        return "idea"
+    return "dynamic" if key in DYNAMIC_TERMS else "static"
 
 
 @dataclass(frozen=True)
@@ -102,9 +167,13 @@ class Concept:
         who = f"{self.side}: " if self.side else ""
         return f"{who}{self.name} ({self.detail})" if self.detail else f"{who}{self.name}"
 
+    @property
+    def kind(self) -> str:
+        return term_kind(self.term)
+
     def to_dict(self) -> dict[str, str | None]:
         return {"term": self.term, "name": self.name, "side": self.side, "detail": self.detail,
-                "text": self.text, "definition": VOCABULARY[self.term].definition}
+                "text": self.text, "definition": VOCABULARY[self.term].definition, "kind": self.kind}
 
 
 def _pawn_on(board: chess.Board, color: chess.Color, file: int) -> list[chess.Square]:
@@ -210,14 +279,15 @@ def _is_fixed(board: chess.Board, pawn: chess.Square, color: chess.Color) -> boo
 
 
 def bad_bishops(board: chess.Board, color: chess.Color) -> list[Concept]:
-    """A bishop whose central pawns (c-f files) stand on its colour, at least one of them fixed."""
+    """A bishop whose central pawns (c-f files) stand on its colour, at least one of them fixed and in front of it."""
     pawns = board.pieces(chess.PAWN, color)
     found = []
     for sq in board.pieces(chess.BISHOP, color):
         mask = chess.SquareSet(chess.BB_LIGHT_SQUARES if chess.BB_SQUARES[sq] & chess.BB_LIGHT_SQUARES else chess.BB_DARK_SQUARES)
         same = pawns & mask
         central = [p for p in same if 2 <= chess.square_file(p) <= 5]
-        fixed = [p for p in central if _is_fixed(board, p, color)]
+        # Only pawns in front of the bishop hem it in; a bishop already outside its chain is active.
+        fixed = [p for p in central if _is_fixed(board, p, color) and rel_rank(p, color) > rel_rank(sq, color)]
         if len(central) >= 2 and fixed and len(same) * 2 >= len(pawns):
             names = ", ".join(chess.square_name(p) for p in sorted(central))
             found.append(Concept("bad_bishop", COLOR_NAMES[color], f"B{chess.square_name(sq)} blocked by own pawns on {names}"))
@@ -262,10 +332,168 @@ def open_file_control(board: chess.Board) -> list[Concept]:
     return found
 
 
+def _passed(board: chess.Board, color: chess.Color) -> list[chess.Square]:
+    return [sq for sq in board.pieces(chess.PAWN, color) if is_passed(board, sq, color)]
+
+
+def passed_pawn_groups(board: chess.Board, color: chess.Color) -> list[Concept]:
+    """Connected passed pawns (neighbouring files) and outside passed pawns (far from all enemy pawns)."""
+    found = []
+    passed = _passed(board, color)
+    files = sorted({chess.square_file(sq) for sq in passed})
+    pairs = [(a, b) for a, b in zip(files, files[1:]) if b == a + 1]
+    if pairs:
+        names_ = [chess.square_name(sq) for sq in sorted(passed) if any(chess.square_file(sq) in p for p in pairs)]
+        found.append(Concept("connected_passed_pawns", COLOR_NAMES[color], ", ".join(names_)))
+    enemy_files = _files_with_pawns(board, not color)
+    if enemy_files:
+        for sq in passed:
+            f = chess.square_file(sq)
+            if (f <= 1 or f >= 6) and min(abs(f - e) for e in enemy_files) >= 3:
+                found.append(Concept("outside_passed_pawn", COLOR_NAMES[color], chess.square_name(sq)))
+    return found
+
+
+def centre_type(board: chess.Board) -> list[Concept]:
+    """Locked centre (d- and e-pawns blocked head to head) or open centre (at most one pawn on the d- and e-files)."""
+    central = [sq for sq in board.pieces(chess.PAWN, chess.WHITE) | board.pieces(chess.PAWN, chess.BLACK)
+               if chess.square_file(sq) in (3, 4)]
+    if len(central) <= 1:
+        return [Concept("open_centre", None, "no pawns on the d- and e-files" if not central
+                        else f"only one pawn on the d- and e-files ({chess.square_name(central[0])})")]
+    rams = []
+    for f in (3, 4):
+        for sq in board.pieces(chess.PAWN, chess.WHITE):
+            if chess.square_file(sq) == f and sq + 8 < 64 and board.piece_at(sq + 8) == chess.Piece(chess.PAWN, chess.BLACK):
+                rams.append(f"{chess.square_name(sq)}/{chess.square_name(sq + 8)}")
+    if len(rams) >= 2:
+        return [Concept("locked_centre", None, ", ".join(rams))]
+    return []
+
+
+def _developed(board: chess.Board, color: chess.Color) -> int:
+    """Minor pieces off their starting squares, plus one for a castled king."""
+    home = {chess.WHITE: (chess.B1, chess.C1, chess.F1, chess.G1), chess.BLACK: (chess.B8, chess.C8, chess.F8, chess.G8)}[color]
+    minors = board.pieces(chess.KNIGHT, color) | board.pieces(chess.BISHOP, color)
+    developed = sum(1 for sq in minors if sq not in home)
+    king = board.king(color)
+    castled = king is not None and rel_rank(king, color) == 0 and chess.square_file(king) in (1, 2, 6, 7)
+    return developed + (1 if castled else 0)
+
+
+def development_lead(board: chess.Board) -> list[Concept]:
+    """Only meaningful early in the game, with queens on: a difference of two or more developing steps."""
+    if board.fullmove_number > 20 or not (board.pieces(chess.QUEEN, chess.WHITE) or board.pieces(chess.QUEEN, chess.BLACK)):
+        return []
+    w, b = _developed(board, chess.WHITE), _developed(board, chess.BLACK)
+    if abs(w - b) >= 2:
+        side = chess.WHITE if w > b else chess.BLACK
+        return [Concept("development_lead", COLOR_NAMES[side], f"{max(w, b)} developing steps v {min(w, b)}")]
+    return []
+
+
+def king_in_centre(board: chess.Board, color: chess.Color) -> list[Concept]:
+    """King on c-f files of its back two ranks, without castling rights or after move 12, enemy queen on,
+    and the d- or e-file without an own pawn."""
+    king = board.king(color)
+    if king is None or not 2 <= chess.square_file(king) <= 5 or rel_rank(king, color) > 1:
+        return []
+    if not board.pieces(chess.QUEEN, not color):
+        return []
+    can_castle = board.has_castling_rights(color)
+    if can_castle and board.fullmove_number <= 12:
+        return []
+    open_files = [chess.FILE_NAMES[f] for f in (3, 4) if not _pawn_on(board, color, f)]
+    if not open_files:
+        return []
+    return [Concept("king_in_centre", COLOR_NAMES[color],
+                    f"K{chess.square_name(king)}, no own pawn on the {' and '.join(f + '-file' for f in open_files)}")]
+
+
+def rooks_on_seventh(board: chess.Board, color: chess.Color) -> list[Concept]:
+    """Rook on the opponent's second rank, with enemy pawns there or the enemy king on its back rank."""
+    found = []
+    enemy_king = board.king(not color)
+    for sq in board.pieces(chess.ROOK, color):
+        if rel_rank(sq, color) != 6:
+            continue
+        rank = chess.square_rank(sq)
+        pawns_there = [p for p in board.pieces(chess.PAWN, not color) if chess.square_rank(p) == rank]
+        king_cut = enemy_king is not None and rel_rank(enemy_king, color) == 7
+        if pawns_there or king_cut:
+            found.append(Concept("rook_on_seventh", COLOR_NAMES[color], f"R{chess.square_name(sq)}"))
+    return found
+
+
+def doubled_rooks(board: chess.Board, color: chess.Color) -> list[Concept]:
+    """Two rooks on the same file without an own pawn, nothing between them."""
+    rooks = list(board.pieces(chess.ROOK, color))
+    for i, a in enumerate(rooks):
+        for b in rooks[i + 1:]:
+            f = chess.square_file(a)
+            if f != chess.square_file(b) or _pawn_on(board, color, f):
+                continue
+            between = chess.SquareSet(chess.between(a, b))
+            if not any(board.piece_at(sq) for sq in between):
+                return [Concept("doubled_rooks", COLOR_NAMES[color], f"{chess.FILE_NAMES[f]}-file")]
+    return []
+
+
+def fianchettos(board: chess.Board, color: chess.Color) -> list[Concept]:
+    found = []
+    for bishop_sq, pawn_sq in ((chess.B2, chess.B3), (chess.G2, chess.G3)):
+        b, p = (bishop_sq, pawn_sq) if color == chess.WHITE else (chess.square_mirror(bishop_sq), chess.square_mirror(pawn_sq))
+        if board.piece_at(b) == chess.Piece(chess.BISHOP, color) and board.piece_at(p) == chess.Piece(chess.PAWN, color):
+            found.append(Concept("fianchetto", COLOR_NAMES[color], f"B{chess.square_name(b)}"))
+    return found
+
+
+def knights_on_rim(board: chess.Board, color: chess.Color) -> list[Concept]:
+    squares = [chess.square_name(sq) for sq in sorted(board.pieces(chess.KNIGHT, color)) if chess.square_file(sq) in (0, 7)]
+    return [Concept("knight_on_rim", COLOR_NAMES[color], ", ".join("N" + s for s in squares))] if squares else []
+
+
+def back_rank_weakness(board: chess.Board, color: chess.Color) -> list[Concept]:
+    """King on the back rank, every square on the rank in front of it blocked by own pieces, enemy rook or queen
+    on the board, and no own rook or queen on the back rank to cover it. (Squares beside the king on the back
+    rank do not help: a check along the rank reaches them too.)"""
+    king = board.king(color)
+    if king is None or rel_rank(king, color) != 0:
+        return []
+    them = not color
+    if not (board.pieces(chess.ROOK, them) or board.pieces(chess.QUEEN, them)):
+        return []
+    forward = 8 if color == chess.WHITE else -8
+    kf = chess.square_file(king)
+    front = [king + forward + d for d in (-1, 0, 1) if 0 <= kf + d <= 7]
+    if not all((pc := board.piece_at(sq)) is not None and pc.color == color for sq in front):
+        return []
+    back_rank = chess.SquareSet(chess.BB_RANK_1 if color == chess.WHITE else chess.BB_RANK_8)
+    defenders = (board.pieces(chess.ROOK, color) | board.pieces(chess.QUEEN, color)) & back_rank
+    if defenders:
+        return []
+    return [Concept("back_rank_weakness", COLOR_NAMES[color], f"K{chess.square_name(king)} has no escape square")]
+
+
+def loose_pieces(board: chess.Board, color: chess.Color) -> list[Concept]:
+    """Knights, bishops and rooks beyond their own second rank that no own piece defends.
+
+    Pieces still at home are left out (rooks in the corners are undefended at the start, which says nothing).
+    """
+    loose = []
+    for pt in (chess.KNIGHT, chess.BISHOP, chess.ROOK):
+        for sq in board.pieces(pt, color):
+            if rel_rank(sq, color) >= 2 and not board.attackers(color, sq):
+                loose.append(chess.piece_symbol(pt).upper() + chess.square_name(sq))
+    return [Concept("loose_piece", COLOR_NAMES[color], ", ".join(loose))] if loose else []
+
+
 def detect_concepts(board: chess.Board) -> list[Concept]:
     """All strategic concepts found in ``board``, whole-position ones first."""
     found: list[Concept] = []
     found += carlsbad(board)
+    found += centre_type(board)
+    found += development_lead(board)
     found += opposite_side_castling(board)
     found += space_advantage(board)
     found += pawn_majorities(board)
@@ -274,7 +502,15 @@ def detect_concepts(board: chess.Board) -> list[Concept]:
     for color in (chess.WHITE, chess.BLACK):
         found += hanging_pawns(board, color)
         found += protected_passed_pawns(board, color)
+        found += passed_pawn_groups(board, color)
         found += weak_colour_complex(board, color)
+        found += king_in_centre(board, color)
+        found += back_rank_weakness(board, color)
+        found += rooks_on_seventh(board, color)
+        found += doubled_rooks(board, color)
+        found += fianchettos(board, color)
+        found += knights_on_rim(board, color)
+        found += loose_pieces(board, color)
         bad += bad_bishops(board, color)
     found += bad
     found += good_knight_vs_bad_bishop(board, bad)

@@ -35,12 +35,13 @@ from chess_engine import (
     StockfishEngine,
     analyse_position,
     engine_settings,
+    find_threat,
     iter_analyse_position,
     parse_fen,
 )
 from chess_engine.compare import MoveComparison, compare_move
 from llm import DEFAULT_LEVEL, LEVELS, LLMUnavailableError, stream_explanation, stream_move_answer
-from positional_analysis import VOCABULARY, profile_changes, profile_position
+from positional_analysis import VOCABULARY, Assessment, assess_position, profile_changes, profile_position, term_kind
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 CACHE_SIZE = 50
@@ -50,6 +51,7 @@ engine = StockfishEngine()
 bot_engine = StockfishEngine(dataclasses.replace(engine_settings(), threads=1, hash_mb=64))
 _cache: OrderedDict[tuple[str, int, int], PositionAnalysis] = OrderedDict()
 _cache_lock = threading.Lock()
+_assessments: OrderedDict[tuple[str, int, int], Assessment] = OrderedDict()
 
 
 @asynccontextmanager
@@ -293,14 +295,43 @@ def analyse_stream(req: AnalyseRequest) -> StreamingResponse:
     return StreamingResponse(body(), media_type="application/x-ndjson")
 
 
+def get_assessment(analysis: PositionAnalysis) -> Assessment:
+    """Position type, static/dynamic features, the opponent's idea (null-move search) and principles; cached."""
+    key = (analysis.fen, analysis.depth_reached, len(analysis.candidates))
+    with _cache_lock:
+        if key in _assessments:
+            _assessments.move_to_end(key)
+            return _assessments[key]
+    try:
+        threat = find_threat(analysis.fen, analysis.candidates[0].score, engine)
+    except ChessEngineError as exc:
+        raise _http_error(exc) from exc
+    result = assess_position(analysis, profile_position(analysis.board), threat)
+    with _cache_lock:
+        _assessments[key] = result
+        while len(_assessments) > CACHE_SIZE:
+            _assessments.popitem(last=False)
+    return result
+
+
+def _playable_analysis(req: AnalyseRequest) -> PositionAnalysis:
+    analysis = get_analysis(req.fen, req.depth, req.candidates)
+    if analysis.status != "ok":
+        raise HTTPException(status_code=400, detail=f"Game over ({analysis.status}); nothing to assess.")
+    return analysis
+
+
+@app.post("/api/assessment")
+def assessment(req: AnalyseRequest) -> dict[str, Any]:
+    """The thinking-order facts for a position: type, static/dynamic features, opponent's idea, principles, direction."""
+    return get_assessment(_playable_analysis(req)).to_dict()
+
+
 @app.post("/api/explain")
 def explain(req: AnalyseRequest) -> StreamingResponse:
     """Stream a coach explanation. Uses the cached engine analysis when available."""
-    analysis = get_analysis(req.fen, req.depth, req.candidates)
-    if analysis.status != "ok":
-        raise HTTPException(status_code=400, detail=f"Game over ({analysis.status}); nothing to explain.")
-
-    return _stream_text(stream_explanation(analysis, req.level))
+    analysis = _playable_analysis(req)
+    return _stream_text(stream_explanation(analysis, req.level, get_assessment(analysis)))
 
 
 def _compare(req: MoveQuestionRequest) -> tuple[PositionAnalysis, MoveComparison]:
@@ -328,13 +359,15 @@ def move_compare(req: MoveQuestionRequest) -> dict[str, Any]:
 def move_explain(req: MoveQuestionRequest) -> StreamingResponse:
     """Stream the coach's answer to "Why this move?" / "Why not that move?"."""
     analysis, comparison = _compare(req)
-    return _stream_text(stream_move_answer(analysis, comparison, req.kind, req.level, req.question))
+    return _stream_text(stream_move_answer(analysis, comparison, req.kind, req.level, req.question,
+                                           get_assessment(analysis)))
 
 
 @app.get("/api/vocabulary")
 def vocabulary() -> dict[str, dict[str, str]]:
     """The strategic terms the coach may use, with short definitions (for highlighting in the page)."""
-    return {key: {"name": term.name, "definition": term.definition} for key, term in VOCABULARY.items()}
+    return {key: {"name": term.name, "definition": term.definition, "kind": term_kind(key)}
+            for key, term in VOCABULARY.items()}
 
 
 def _stream_text(chunks: Iterator[str]) -> StreamingResponse:

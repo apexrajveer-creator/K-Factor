@@ -16,7 +16,7 @@ import chess
 
 from chess_engine import PositionAnalysis, Score, evaluation_symbol, verdict
 from chess_engine.compare import LineMaterial, MoveComparison
-from positional_analysis import GENERAL_TERMS, VOCABULARY, profile_changes, profile_position
+from positional_analysis import GENERAL_TERMS, VOCABULARY, Assessment, profile_changes, profile_position
 
 PIECE_ORDER = [chess.KING, chess.QUEEN, chess.ROOK, chess.BISHOP, chess.KNIGHT, chess.PAWN]
 PIECE_VALUES = {chess.QUEEN: 9, chess.ROOK: 5, chess.BISHOP: 3, chess.KNIGHT: 3, chess.PAWN: 1}
@@ -74,7 +74,11 @@ FACT_RULES = f"""Follow these rules strictly:
 6. Never place a piece on a square it is not on, and never move a piece from a square it is not on.
    Plans that need moves absent from the engine lines must be called long-term ideas.
 7. Do not copy whole engine lines. Quote at most the first few moves of a line when it helps.
-8. Explain WHY moves work (plans, piece improvement, pawn breaks, threats) rather than restating them."""
+8. Explain WHY moves work (plans, piece improvement, pawn breaks, threats) rather than restating them.
+9. When an "Assessment" section is given, think in its order: recognise the position type, weigh the static
+   against the dynamic features, state the opponent's idea, apply the listed principles, then the direction of
+   play. Use the position types, the opponent's idea and the direction exactly as given; do not invent others.
+   Name which listed principle the best move follows, citing the engine line as the proof."""
 
 
 def system_prompt(level: str = DEFAULT_LEVEL) -> str:
@@ -83,19 +87,24 @@ def system_prompt(level: str = DEFAULT_LEVEL) -> str:
     return f"""You are a strong chess coach explaining a position to {lv.reader}.
 
 You are given verified facts: the piece placement, material, mechanically detected positional features and
-strategic concepts, and Stockfish's top candidate moves with evaluations, move symbols and principal variations.
+strategic concepts, an assessment (position type, static and dynamic features, the opponent's idea from an
+engine search, principles and direction of play), and Stockfish's top candidate moves with evaluations, move
+symbols and principal variations.
 
 Style for this reader: {lv.style}
 
 {FACT_RULES}
-9. Write in Markdown with exactly these headings, in this order:
-   ## Position overview
-   ## Evaluation
+10. Write in Markdown with exactly these headings, in this order:
+   ## Position type
+   ## Evaluation: static and dynamic factors
+   ## The opponent's idea
    ## Candidate moves
    ## Best continuation
-   ## Plans for both sides
+   ## Direction of play
    ## Key lesson
-10. Total length 400-700 words."""
+11. Total length 450-750 words. Write nothing after "## Key lesson" and add no other headings.
+12. Before saying a move does or does not defend something, check it against the piece list: a queen or rook
+    defends along an empty file or rank, a bishop along an empty diagonal."""
 
 
 def question_system_prompt(level: str = DEFAULT_LEVEL) -> str:
@@ -110,15 +119,16 @@ move changes in the position.
 Style for this reader: {lv.style}
 
 {FACT_RULES}
-9. If the asked move is within 0.30 of the best move, say plainly that both are good and explain the
+10. If the asked move is within 0.30 of the best move, say plainly that both are good and explain the
    difference in character, not a flaw. If it is worse, the opponent's best reply in the engine line is the
-   concrete reason: explain what that reply exploits.
-10. Write in Markdown with exactly these headings, in this order:
+   concrete reason: explain what that reply exploits. If the asked move ignores the opponent's idea from the
+   assessment, say so.
+11. Write in Markdown with exactly these headings, in this order:
    ## Short answer
    ## The concrete reason
    ## What changes in the position
    ## Takeaway
-11. Total length 150-350 words."""
+12. Total length 150-350 words."""
 
 
 SYSTEM_PROMPT = system_prompt("advanced")  # kept for callers that do not pick a level
@@ -198,11 +208,17 @@ def _candidate_lines(analysis: PositionAnalysis) -> list[str]:
     return lines
 
 
-def build_position_prompt(analysis: PositionAnalysis) -> str:
+def _assessment_lines(assessment: Assessment | None) -> list[str]:
+    if assessment is None:
+        return []
+    return ["", "Assessment (rules over the board and engine numbers, not opinions):", *assessment.to_prompt_lines()]
+
+
+def build_position_prompt(analysis: PositionAnalysis, assessment: Assessment | None = None) -> str:
     """Assemble the user message describing one analysed position."""
     board = analysis.board
     mover = "White" if board.turn == chess.WHITE else "Black"
-    lines = _position_facts(board, analysis.fen) + [""] + _candidate_lines(analysis)
+    lines = _position_facts(board, analysis.fen) + _assessment_lines(assessment) + [""] + _candidate_lines(analysis)
     lines += ["", f"Explain this position and the candidate moves for {mover}."]
     return "\n".join(lines)
 
@@ -219,12 +235,13 @@ def build_move_question_prompt(
     comparison: MoveComparison,
     kind: str,
     question: str | None = None,
+    assessment: Assessment | None = None,
 ) -> str:
     """Assemble the user message for "Why this move?" (``kind="why"``) or "Why not that move?" (``kind="why_not"``)."""
     board = analysis.board
     mover = "White" if board.turn == chess.WHITE else "Black"
     move, best, j = comparison.move, comparison.best, comparison.judgement
-    lines = _position_facts(board, analysis.fen) + [""] + _candidate_lines(analysis) + [""]
+    lines = _position_facts(board, analysis.fen) + _assessment_lines(assessment) + [""] + _candidate_lines(analysis) + [""]
 
     if kind == "why_not":
         lines.append(f"QUESTION: Why not {move.san}? (the player considered {move.san} instead of the engine's choice)")

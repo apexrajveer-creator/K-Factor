@@ -400,3 +400,17 @@ abbr.term { text-decoration: underline dotted color-mix(in srgb, var(--accent) 7
 .concept + .concept { border-top: 1px solid var(--sep); }
 .concept-def { font-size: 13px; color: var(--label-2); margin-top: 2px; }
 #pane-coach .pane-head h2 { margin-right: auto; }
+
+/* assessment: position type, opponent's idea, direction, principles */
+.assessment .card-title + * { margin-bottom: 4px; }
+.assessment .card-title:not(:first-child) { margin-top: 10px; }
+.ptypes { list-style: none; padding: 0; margin: 0; }
+.ptypes li { padding: 3px 0; }
+.ptype { display: inline-block; font-size: 12px; font-weight: 600; border-radius: 999px; padding: 2px 9px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+.ptype-defensive, .ptype-critical { background: color-mix(in srgb, var(--red) 14%, transparent); color: var(--red); }
+.principles summary { cursor: pointer; color: var(--accent); font-weight: 600; margin-top: 10px; }
+.principles ul { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
+.kind { font-size: 11px; font-weight: 600; text-transform: lowercase; color: var(--label-2);
+  border: 1px solid var(--sep); border-radius: 999px; padding: 0 6px; margin-left: 4px; }
+.kind-dynamic { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }

@@ -128,3 +128,36 @@ Feedback from the owner (2200): the annotations were too generic. Changes:
   none 22, `!!` 7, `!` 7, `?!` 3, `?` 1. Many famous moves get no symbol because another move also wins.
 - Known limit: the local 7B model still makes concrete errors in its answers (in testing it invented a
   capture and mixed up whose pawn was on c2). Remedy is Phase 6 claim checking or a stronger model.
+
+## Thinking order and wider vocabulary (2026-12-06)
+Source: the owner's "chess thinking methodology" and keyword list (Recognise → Evaluate → Opponent →
+Principles → Calculate → Decide). Neither file is copied into the app: the principle checklists in
+`positional_analysis/assessment.py` are short reminders written for K-factor.
+- **Assessment** (`positional_analysis/assessment.py`, `POST /api/assessment`): every label comes from a fixed
+  rule and carries its reason.
+  - Phase: opening / middlegame / endgame (by material and development).
+  - Position types (can overlap): positional, attacking (opposite-side castling or an exposed king), defensive
+    (eval ≥ 0.70 against a side, or a mate threat), complex (≥ 2 checks/captures in the first 4 half-moves of
+    the main line, eval under 3.00), critical (next-best move loses ≥ 10 % win chance; ≥ 20 % = only move),
+    pawn / minor-piece / other endgame.
+  - Static against dynamic: every detected concept is labelled lasting or temporary.
+  - Direction of play from the eval for the side to move: ahead (play safely, trade when the edge is lasting),
+    behind (seek counterplay and complications), equal (seek imbalances).
+  - One principle checklist per type: defence, middlegame, strategic, pawn endgame, minor-piece endgame,
+    endgame, or calculation for complex positions.
+- **Opponent's idea** (`chess_engine/threat.py`): a null-move search (the side to move "passes", depth 16).
+  Its best move is the opponent's threat; ignoring it costing ≥ 10 % win chance makes it a "threat",
+  a mate makes it a "mate threat", otherwise it is the opponent's "plan". Skipped when in check.
+- The explanation now has seven sections: Position type, Evaluation (static and dynamic), The opponent's
+  idea, Candidate moves, Best continuation, Direction of play, Key lesson. Why/Why-not answers get the
+  assessment too.
+- The keyword list (~900 terms) is not pasted into prompts: unrestricted jargon would make a 7B model sound
+  advanced while being wrong more often. 12 more detectors were added (connected and outside passed pawns,
+  locked/open centre, development lead, king in the centre, rook on the 7th, doubled rooks, fianchetto,
+  knight on the rim, back-rank weakness, loose pieces) and 9 more free idea terms (worst-placed piece, two
+  weaknesses, counterplay, compensation, static/dynamic advantage, blockade, overprotection, simplification).
+- Bad bishop now needs a fixed own pawn *in front of* the bishop: a bishop outside its chain is active.
+- Tested on a Carlsbad position: the threat search found ...Bxb4 (−1.80 if ignored) and Stockfish's best move
+  Qb3 meets it; the coach's answer followed the seven sections and named the threat, but still erred on
+  details (called Black's loose Nc3 a White asset, claimed Qb1 and Rb1 leave b4 undefended). Prompt rules
+  were added for both; the 7B limit remains.

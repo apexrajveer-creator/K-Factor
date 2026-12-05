@@ -127,8 +127,8 @@ def test_move_compare(stockfish_path: str) -> None:
     fen = "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3"
     data = client.post("/api/move/compare", json={"fen": fen, "move": "d7d5", "depth": 10}).json()
     assert data["move"]["san"] == "d5"
-    assert data["judgement"]["symbol"] in ("?!", "?", "??")
-    assert data["refutation_san"][0] in ("exd5", "Bxd5")
+    assert not data["is_best"] and data["judgement"]["lost_chance"] >= 5  # near the 10% "?!" line, so no exact symbol
+    assert data["move"]["pv_san"][1] in ("exd5", "Bxd5")  # the reply; shown as a refutation only past 10%
     assert isinstance(data["move_changes"], list) and isinstance(data["best_changes"], list)
 
 
@@ -142,3 +142,16 @@ def test_analysis_has_symbols(stockfish_path: str) -> None:
     assert data["eval_symbol"] == "+\u2212"
     # Other moves keep a rook up too, so Ra8# is not necessarily an "only move" (!).
     assert "symbol" in data["candidates"][0]["judgement"]
+
+
+def test_assessment_endpoint(stockfish_path: str) -> None:
+    fen = "r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3"
+    data = client.post("/api/assessment", json={"fen": fen, "depth": 10}).json()
+    assert data["threat"]["san"] == "Qxf7#" and data["threat"]["kind"] == "mate threat"
+    assert any(t["key"] == "defensive" and t["side"] == "Black" for t in data["types"])
+    assert data["principles"] and data["direction"] in ("ahead", "behind", "equal")
+
+
+def test_vocabulary_has_kinds() -> None:
+    data = client.get("/api/vocabulary").json()
+    assert data["development_lead"]["kind"] == "dynamic" and data["prophylaxis"]["kind"] == "idea"

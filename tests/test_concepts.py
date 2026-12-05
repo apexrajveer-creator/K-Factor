@@ -48,6 +48,45 @@ def test_protected_passed_pawn() -> None:
     assert found["protected_passed_pawn"] == ["White"]
 
 
+def test_centre_types() -> None:
+    assert "locked_centre" in terms("rnbqkbnr/pp3ppp/4p3/2ppP3/3P4/5N2/PPP2PPP/RNBQKB1R w KQkq - 0 5")
+    assert "open_centre" in terms("6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1")
+
+
+def test_back_rank_and_seventh_rank() -> None:
+    found = terms("6k1/1R3ppp/8/8/8/8/5PPP/6K1 w - - 0 1")
+    assert found["back_rank_weakness"] == ["Black"]
+    assert found["rook_on_seventh"] == ["White"]
+    assert "back_rank_weakness" not in terms("6k1/5pp1/7p/8/8/8/5PPP/R5K1 w - - 0 1")  # luft on h7
+
+
+def test_king_in_centre_and_development() -> None:
+    assert terms("r3k2r/pp3ppp/8/3q4/8/8/PPP2PPP/R2QR1K1 b kq - 0 14")["king_in_centre"] == ["Black"]
+    found = terms("rnbqkbnr/pppp1ppp/8/4p3/2B1P3/2N2N2/PPPP1PPP/R1BQK2R w KQkq - 0 4")
+    assert found["development_lead"] == ["White"]
+
+
+def test_passed_pawn_groups_and_pieces() -> None:
+    found = terms("6k1/8/8/PP6/8/8/5ppp/6K1 w - - 0 1")
+    assert sorted(found["connected_passed_pawns"]) == ["Black", "White"]  # a5-b5 and f2-g2-h2
+    assert "outside_passed_pawn" in found
+    assert terms("6k1/6b1/6p1/8/8/6P1/6B1/N5K1 w - - 0 1")["fianchetto"] == ["White", "Black"]
+    assert terms("6k1/8/8/8/7N/8/8/6K1 w - - 0 1")["knight_on_rim"] == ["White"]
+
+
+def test_active_bishop_outside_its_chain_is_not_bad() -> None:
+    found = terms("r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQ1RK1 w kq - 6 5")
+    assert "bad_bishop" not in found
+    assert sorted(found["loose_piece"]) == ["Black", "White"]  # Bc4 and Bc5 are undefended
+
+
+def test_every_vocabulary_term_has_a_kind() -> None:
+    from positional_analysis import term_kind
+    assert term_kind("prophylaxis") == "idea"
+    assert term_kind("development_lead") == "dynamic"
+    assert term_kind("carlsbad") == "static"
+
+
 def test_every_concept_has_a_vocabulary_entry_and_reaches_the_profile() -> None:
     profile = profile_position(chess.Board("2kr3r/ppp2ppp/2n5/8/8/5N2/PPP2PPP/R4RK1 w - - 0 1"))
     for c in profile.concepts:

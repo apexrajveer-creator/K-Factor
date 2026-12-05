@@ -21,6 +21,9 @@ See `GDD.md` for the full design and `docs/DECISIONS.md` for choices that refine
   with follow-up questions.
 - Coach levels (club / advanced / expert) and detected strategic concepts (Carlsbad, minority attack,
   hanging pawns, bad bishop, …) with definitions.
+- Position assessment in the Insights tab: position type with reasons, static against dynamic features,
+  the opponent's threat or plan (from a null-move engine search), direction of play and the principles to
+  apply. The coach's explanation follows the same order.
 
 ## Setup (Windows)
 
