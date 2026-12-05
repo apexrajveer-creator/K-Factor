@@ -124,16 +124,33 @@ class PositionAnalysis:
         return chess.Board(self.fen)
 
     def to_dict(self) -> dict[str, Any]:
+        from .judgement import evaluation_symbol, judge_move  # judgement imports this module
+
+        board = self.board
+        candidates = []
+        for i, c in enumerate(self.candidates):
+            item = c.to_dict()
+            item["judgement"] = judge_move(
+                board,
+                c.score,
+                self.candidates[0].score,
+                line_uci=c.pv_uci,
+                second_best=self.candidates[1].score if i == 0 and len(self.candidates) > 1 else None,
+                is_best=i == 0,
+            ).to_dict()
+            candidates.append(item)
+        best = self.candidates[0].score if self.candidates else None
         return {
             "fen": self.fen,
             "side_to_move": self.side_to_move,
             "status": self.status,
-            "candidates": [c.to_dict() for c in self.candidates],
+            "candidates": candidates,
             "depth_reached": self.depth_reached,
             "engine": self.engine,
             "elapsed_seconds": round(self.elapsed_seconds, 2),
             "final": self.final,
-            "verdict": verdict(self.candidates[0].score) if self.candidates else None,
+            "verdict": verdict(best) if best else None,
+            "eval_symbol": evaluation_symbol(best) if best else None,
         }
 
 
@@ -253,6 +270,42 @@ def analyse_position(
         engine=engine_name,
         elapsed_seconds=elapsed,
     )
+
+
+def analyse_move(
+    fen: str,
+    move_uci: str,
+    depth: int = DEFAULT_DEPTH,
+    engine: StockfishEngine | None = None,
+) -> CandidateMove:
+    """Analyse one particular move in a position: its evaluation and the engine's best line after it.
+
+    The second move of the returned line is the opponent's best reply, which
+    is the refutation when the move is bad.
+    """
+    board = parse_fen(fen)
+    try:
+        move = chess.Move.from_uci(move_uci)
+    except ValueError as exc:
+        raise InvalidFENError(f"Not a valid move: {move_uci}") from exc
+    if move not in board.legal_moves:
+        raise IllegalPositionError([f"{move_uci} is not a legal move here"])
+    own_engine = engine is None
+    active = engine or StockfishEngine()
+    try:
+        infos = active.search(board, depth, 1, root_moves=[move])
+    finally:
+        if own_engine:
+            active.close()
+    after = board.copy(stack=False)
+    after.push(move)
+    if after.is_checkmate():
+        # Stockfish has nothing to search after a mating move; report the mate directly.
+        mate = 1 if board.turn == chess.WHITE else -1
+        return CandidateMove(rank=0, uci=move.uci(), san=board.san(move), score=Score(mate=mate),
+                             pv_uci=[move.uci()], pv_san=[board.san(move)], pv_text=board.variation_san([move]),
+                             pv_fens=[after.fen()])
+    return _build_candidate(board, infos[0], rank=0)
 
 
 def iter_analyse_position(

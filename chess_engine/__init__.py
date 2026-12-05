@@ -4,6 +4,7 @@ from .analysis import (
     CandidateMove,
     PositionAnalysis,
     Score,
+    analyse_move,
     analyse_position,
     iter_analyse_position,
     parse_fen,
@@ -17,12 +18,14 @@ from .errors import (
     IllegalPositionError,
     InvalidFENError,
 )
+from .judgement import Judgement, evaluation_symbol, is_sacrifice, judge_move, win_chance
 from .stockfish import StockfishEngine
 
 __all__ = [
-    "CandidateMove", "PositionAnalysis", "Score", "analyse_position", "iter_analyse_position",
-    "parse_fen", "verdict",
+    "CandidateMove", "PositionAnalysis", "Score", "analyse_move", "analyse_position",
+    "iter_analyse_position", "parse_fen", "verdict",
     "DEFAULT_CANDIDATES", "DEFAULT_DEPTH", "EngineSettings", "engine_settings",
     "ChessEngineError", "EngineError", "EngineNotFoundError", "IllegalPositionError",
-    "InvalidFENError", "StockfishEngine",
+    "InvalidFENError", "Judgement", "evaluation_symbol", "is_sacrifice", "judge_move", "win_chance",
+    "StockfishEngine",
 ]

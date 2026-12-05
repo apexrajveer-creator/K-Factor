@@ -76,24 +76,31 @@ class StockfishEngine:
             assert self._engine is not None
             return self._engine.id.get("name", "Unknown engine")
 
-    def search(self, board: chess.Board, depth: int, multipv: int) -> list[chess.engine.InfoDict]:
+    def search(
+        self,
+        board: chess.Board,
+        depth: int,
+        multipv: int,
+        root_moves: list[chess.Move] | None = None,
+    ) -> list[chess.engine.InfoDict]:
         """Search ``board`` to ``depth`` and return one info dict per candidate line.
 
-        The search also stops after ``settings.max_seconds`` as a safety net;
-        callers should read the depth actually reached from the result.
+        ``root_moves`` limits the search to those first moves (used to analyse
+        one particular move). The search also stops after ``settings.max_seconds``
+        as a safety net; callers should read the depth actually reached from the result.
         """
         limit = chess.engine.Limit(depth=depth, time=self.settings.max_seconds)
         with self._lock:
             self.start()
             assert self._engine is not None
             try:
-                return self._engine.analyse(board, limit, multipv=multipv)
+                return self._engine.analyse(board, limit, multipv=multipv, root_moves=root_moves)
             except chess.engine.EngineTerminatedError:
                 # Stockfish crashed or was killed: restart once and retry.
                 self._engine = None
                 self.start()
                 try:
-                    return self._engine.analyse(board, limit, multipv=multipv)
+                    return self._engine.analyse(board, limit, multipv=multipv, root_moves=root_moves)
                 except chess.engine.EngineError as exc:
                     raise EngineError(f"Stockfish failed twice: {exc}") from exc
             except chess.engine.EngineError as exc:

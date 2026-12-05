@@ -16,7 +16,7 @@ from collections import OrderedDict
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import chess
 import chess.pgn
@@ -38,8 +38,9 @@ from chess_engine import (
     iter_analyse_position,
     parse_fen,
 )
-from llm import LLMUnavailableError, stream_explanation
-from positional_analysis import profile_position
+from chess_engine.compare import MoveComparison, compare_move
+from llm import DEFAULT_LEVEL, LEVELS, LLMUnavailableError, stream_explanation, stream_move_answer
+from positional_analysis import VOCABULARY, profile_changes, profile_position
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 CACHE_SIZE = 50
@@ -81,10 +82,25 @@ class PgnRequest(BaseModel):
     result: str | None = None      # override, e.g. after a resignation
 
 
+Level = Literal["club", "advanced", "expert"]
+assert set(Level.__args__) == set(LEVELS)  # type: ignore[attr-defined]
+
+
 class AnalyseRequest(BaseModel):
     fen: str
     depth: int = Field(DEFAULT_DEPTH, ge=1, le=40)
     candidates: int = Field(DEFAULT_CANDIDATES, ge=1, le=5)
+    level: Level = DEFAULT_LEVEL  # only used by /api/explain
+
+
+class MoveQuestionRequest(BaseModel):
+    fen: str
+    move: str                                   # UCI of the move asked about
+    kind: Literal["why", "why_not"] = "why_not"
+    depth: int = Field(DEFAULT_DEPTH, ge=1, le=40)
+    candidates: int = Field(DEFAULT_CANDIDATES, ge=1, le=5)
+    level: Level = DEFAULT_LEVEL
+    question: str | None = Field(None, max_length=400)  # optional free-text follow-up
 
 
 def _http_error(exc: Exception) -> HTTPException:
@@ -284,9 +300,47 @@ def explain(req: AnalyseRequest) -> StreamingResponse:
     if analysis.status != "ok":
         raise HTTPException(status_code=400, detail=f"Game over ({analysis.status}); nothing to explain.")
 
-    chunks = stream_explanation(analysis)
+    return _stream_text(stream_explanation(analysis, req.level))
+
+
+def _compare(req: MoveQuestionRequest) -> tuple[PositionAnalysis, MoveComparison]:
+    analysis = get_analysis(req.fen, req.depth, req.candidates)
+    if analysis.status != "ok":
+        raise HTTPException(status_code=400, detail=f"Game over ({analysis.status}); there are no moves to compare.")
     try:
-        first = next(chunks)  # fail fast with a proper error if Ollama is down
+        return analysis, compare_move(analysis, req.move, engine=engine)
+    except ChessEngineError as exc:
+        raise _http_error(exc) from exc
+
+
+@app.post("/api/move/compare")
+def move_compare(req: MoveQuestionRequest) -> dict[str, Any]:
+    """Engine facts for "Why this move?" / "Why not that move?": evaluation, symbol, refutation, what changes."""
+    analysis, comparison = _compare(req)
+    board = analysis.board
+    result = comparison.to_dict()
+    result["move_changes"] = profile_changes(board, chess.Move.from_uci(comparison.move.uci))
+    result["best_changes"] = [] if comparison.is_best else profile_changes(board, chess.Move.from_uci(comparison.best.uci))
+    return result
+
+
+@app.post("/api/move/explain")
+def move_explain(req: MoveQuestionRequest) -> StreamingResponse:
+    """Stream the coach's answer to "Why this move?" / "Why not that move?"."""
+    analysis, comparison = _compare(req)
+    return _stream_text(stream_move_answer(analysis, comparison, req.kind, req.level, req.question))
+
+
+@app.get("/api/vocabulary")
+def vocabulary() -> dict[str, dict[str, str]]:
+    """The strategic terms the coach may use, with short definitions (for highlighting in the page)."""
+    return {key: {"name": term.name, "definition": term.definition} for key, term in VOCABULARY.items()}
+
+
+def _stream_text(chunks: Iterator[str]) -> StreamingResponse:
+    """Stream model text, failing fast with a proper error if the model is not reachable."""
+    try:
+        first = next(chunks)
     except LLMUnavailableError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except StopIteration:

@@ -101,3 +101,30 @@ Date of first round: 2026-12-05.
   (Stockfish's own `UCI_LimitStrength`/`UCI_Elo` limits, ~0.8 s per move). The bot uses a second,
   small Stockfish process (1 thread, 64 MB) so it never waits on the analysis engine. Take back
   removes your last move and the bot's reply; Resign records the result.
+
+## Less generic coaching (2026-12-05)
+Feedback from the owner (2200): the annotations were too generic. Changes:
+- **Move symbols come from the engine, never from the model.** Loss is measured in win chance
+  (Lichess formula, cp capped at ±1000, mate = 100/0): `??` loses ≥30 %, `?` ≥20 %, `?!` ≥10 %.
+  `!` = best move whose nearest rival loses ≥20 %; `!!` = such a move that also sacrifices material
+  (≥2 points down after the reply and still down a move later). Position symbols (=, ⩲/⩱, ±/∓, +−/−+)
+  use the verdict thresholds 30/70/150 cp. Code: `chess_engine/judgement.py`.
+  Because the scale is win chance, dropping 1.5 pawns at +8 is not marked, while the same loss at 0.00 is.
+- **Why / Why not.** "Why?" on a candidate, or "Why not…" then a move on the board, compares that move
+  with the best one (`chess_engine/compare.py`: eval gap, engine refutation, material over the next
+  6 plies, profile changes) and the coach answers from those facts only. Follow-up questions reuse
+  the comparison. Endpoints: `/api/move/compare`, `/api/move/explain`.
+- **Coach levels:** club, advanced, expert (default expert, remembered in the browser). The level
+  changes style and vocabulary only; the fact rules are identical.
+- **Vocabulary and concept detectors** (`positional_analysis/concepts.py`): hanging pawns, Carlsbad
+  structure and minority attack, pawn majorities, protected passed pawns, space advantage, weak colour
+  complex, bad bishop, good knight vs bad bishop, opposite-side castling, open-file control. The model
+  may use a structural term only when the detector reported it; idea terms (prophylaxis, pawn break,
+  initiative, zwischenzug) are allowed freely. Terms are underlined in the answer with their definition.
+- **Benchmark test set:** `benchmarks/build_brilliant_set.py` reads a course PGN the developer owns and
+  keeps only facts (FEN, solution moves, game name) in `benchmarks/data/` (gitignored). The course's
+  commentary is copyrighted and is never copied. `benchmarks/check_engine.py` measures how often
+  Stockfish finds the famous move: depth 16 on 40 positions → top-1 75 %, top-3 82 %; symbols
+  none 22, `!!` 7, `!` 7, `?!` 3, `?` 1. Many famous moves get no symbol because another move also wins.
+- Known limit: the local 7B model still makes concrete errors in its answers (in testing it invented a
+  capture and mixed up whose pawn was on c2). Remedy is Phase 6 claim checking or a stronger model.

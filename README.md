@@ -16,6 +16,11 @@ See `GDD.md` for the full design and `docs/DECISIONS.md` for choices that refine
 - Stockfish analysis: top 3 moves at depth 25 (first moves in ~1 s, final in ~15–25 s).
 - Coach explanation from a local model (Ollama, `qwen2.5:7b-instruct`), streamed as it is written (~75 s).
   **Not fact-checked yet**: the 7B model still makes concrete chess errors (see DECISIONS.md).
+- Engine move symbols (!!, !, ?!, ?, ??) on candidates and position symbols (=, ⩲, ±, +−).
+- Ask the coach "Why?" about a candidate, or "Why not…" about any move you play on the board,
+  with follow-up questions.
+- Coach levels (club / advanced / expert) and detected strategic concepts (Carlsbad, minority attack,
+  hanging pawns, bad bishop, …) with definitions.
 
 ## Setup (Windows)
 
@@ -49,6 +54,16 @@ Command-line analysis without the web page:
 .\.venv\Scripts\python.exe -m pytest                 # includes a real depth-25 search
 ```
 
+## Benchmark (famous moves)
+
+Builds a test set from a PGN you own (facts only, saved in the gitignored `benchmarks/data/`),
+then checks how often Stockfish finds the move:
+
+```powershell
+.\.venv\Scripts\python.exe -m benchmarks.build_brilliant_set "D:\path\to\course.pgn"
+.\.venv\Scripts\python.exe -m benchmarks.check_engine --depth 18 --limit 40
+```
+
 ## Layout
 
 | Folder | Role |
@@ -56,6 +71,7 @@ Command-line analysis without the web page:
 | `chess_engine/` | Stockfish wrapper, FEN validation, verified candidate moves |
 | `positional_analysis/` | Mechanical positional features (Phase 3) |
 | `llm/` | Ollama client and prompt building (facts only) |
+| `benchmarks/` | Test-set builder and engine check |
 | `backend/` | FastAPI server and the static web page |
 | `tests/` | pytest suite |
 | `docs/` | decisions and phase plans |

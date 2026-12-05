@@ -7,11 +7,12 @@ whole position, and that judgement is left to the engine and the coach.
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 import chess
 
+from .concepts import Concept, VOCABULARY, detect_concepts
 from .king_safety import KingSafety, analyse_king
 from .material import Material, analyse_material
 from .pawn_structure import PawnStructure, analyse_pawns
@@ -33,6 +34,7 @@ class PositionProfile:
     black: SideProfile
     files: Files
     material: Material
+    concepts: list[Concept] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -88,11 +90,13 @@ class PositionProfile:
         return notes
 
     def to_display(self) -> dict[str, Any]:
-        return {"rows": self.rows(), "notes": self.notes()}
+        return {"rows": self.rows(), "notes": self.notes(), "concepts": [c.to_dict() for c in self.concepts]}
 
     def to_prompt_lines(self) -> list[str]:
         lines = [f"{r['group']} | {r['label']}: White {r['white']}; Black {r['black']}" for r in self.rows()]
         lines += [f"Note: {n}" for n in self.notes()]
+        for c in self.concepts:
+            lines.append(f"Concept: {c.text} - {VOCABULARY[c.term].definition}")
         return lines
 
 
@@ -106,4 +110,5 @@ def profile_position(board: chess.Board) -> PositionProfile:
             king=analyse_king(board, color),
         )
 
-    return PositionProfile(white=side(chess.WHITE), black=side(chess.BLACK), files=files, material=analyse_material(board))
+    return PositionProfile(white=side(chess.WHITE), black=side(chess.BLACK), files=files,
+                           material=analyse_material(board), concepts=detect_concepts(board))

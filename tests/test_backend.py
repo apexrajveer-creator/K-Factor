@@ -110,3 +110,35 @@ def test_pgn_custom_start_result_and_override() -> None:
 
 def test_pgn_rejects_illegal_move() -> None:
     assert client.post("/api/pgn", json={"start_fen": START, "moves": ["e2e5"]}).status_code == 400
+
+
+def test_vocabulary_lists_terms() -> None:
+    data = client.get("/api/vocabulary").json()
+    assert data["minority_attack"]["name"] == "minority attack"
+    assert data["outpost"]["definition"]
+
+
+def test_explain_rejects_unknown_level() -> None:
+    res = client.post("/api/explain", json={"fen": START, "level": "grandmaster"})
+    assert res.status_code == 422
+
+
+def test_move_compare(stockfish_path: str) -> None:
+    fen = "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3"
+    data = client.post("/api/move/compare", json={"fen": fen, "move": "d7d5", "depth": 10}).json()
+    assert data["move"]["san"] == "d5"
+    assert data["judgement"]["symbol"] in ("?!", "?", "??")
+    assert data["refutation_san"][0] in ("exd5", "Bxd5")
+    assert isinstance(data["move_changes"], list) and isinstance(data["best_changes"], list)
+
+
+def test_move_compare_rejects_illegal_move(stockfish_path: str) -> None:
+    res = client.post("/api/move/compare", json={"fen": START, "move": "e2e5", "depth": 5})
+    assert res.status_code == 400
+
+
+def test_analysis_has_symbols(stockfish_path: str) -> None:
+    data = client.post("/api/analyse", json={"fen": "6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1", "depth": 8}).json()
+    assert data["eval_symbol"] == "+\u2212"
+    # Other moves keep a rook up too, so Ra8# is not necessarily an "only move" (!).
+    assert "symbol" in data["candidates"][0]["judgement"]

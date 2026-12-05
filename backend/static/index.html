@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>K-factor</title>
-  <link rel="stylesheet" href="/static/style.css?v=13">
+  <link rel="stylesheet" href="/static/style.css?v=15">
 </head>
 <body>
   <div class="app">
@@ -42,6 +42,10 @@
           <p class="empty-text">Press Analyse or the space bar. Moves appear within seconds and sharpen as Stockfish searches deeper.</p>
         </div>
         <ul id="candidates" class="list"></ul>
+        <div class="ask-bar">
+          <button id="btn-why-not" class="btn-tinted" type="button">Why not my move?</button>
+          <span class="ask-hint" id="ask-hint" hidden>Play the move you were considering on the board. Esc cancels.</span>
+        </div>
         <p class="footnote" id="engine-meta"></p>
         <p class="error" id="engine-error" role="alert"></p>
       </div>
@@ -59,8 +63,27 @@
       <div class="pane" id="pane-coach" role="tabpanel" hidden>
         <div class="pane-head">
           <h2>Coach</h2>
+          <div class="mini-seg" id="level-seg" role="group" aria-label="Explain for">
+            <button data-level="club" type="button" title="About 1200-1600: terms explained">Club</button>
+            <button data-level="advanced" type="button" title="About 1700-2000">Advanced</button>
+            <button data-level="expert" type="button" title="2100+: dense, technical">Expert</button>
+          </div>
           <button id="btn-explain" class="btn-filled" type="button" disabled>Explain</button>
         </div>
+        <section class="question" id="question" hidden>
+          <div class="q-head">
+            <h3 id="q-title"></h3>
+            <button id="btn-q-close" class="btn-plain" type="button">Close</button>
+          </div>
+          <div id="q-facts" class="q-facts"></div>
+          <div id="q-loading" class="thinking" hidden><span></span><span></span><span></span></div>
+          <article id="q-answer" class="article"></article>
+          <form id="q-form" class="q-form" hidden>
+            <input id="q-input" type="text" maxlength="400" placeholder="Ask a follow-up about this move" aria-label="Follow-up question">
+            <button class="btn-filled" type="submit">Ask</button>
+          </form>
+          <p class="error" id="q-error" role="alert"></p>
+        </section>
         <div id="coach-empty" class="empty">
           <div class="empty-icon"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg></div>
           <p class="empty-title">Analyse first</p>
@@ -178,6 +201,6 @@
     </div>
   </dialog>
 
-  <script src="/static/app.js?v=13"></script>
+  <script src="/static/app.js?v=15"></script>
 </body>
 </html>

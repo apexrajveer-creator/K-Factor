@@ -26,6 +26,11 @@ const state = {
   // playing against Stockfish
   game: { active: false, over: false, player: "white", elo: 1800, resigned: null, thinking: false, id: 0 },
   colorChoice: "white",
+  // coach
+  level: localStorage.getItem("kfactor-level") || "expert",
+  vocab: {},                 // term key -> {name, definition}
+  askMode: false,            // next board move is a "Why not?" question instead of a move
+  question: null,            // {kind, uci, san, controller}
   tab: "moves",
 };
 const $ = (id) => document.getElementById(id);
@@ -230,7 +235,7 @@ function renderEval() {
   num.textContent = s.mate !== null ? `${s.mate > 0 ? "White" : "Black"} mates in ${Math.abs(s.mate)}` : s.text;
   num.style.fontSize = s.mate !== null ? "28px" : "";
   if (a.final) {
-    cap.textContent = `${capitalise(a.verdict)} · depth ${a.depth_reached}`;
+    cap.innerHTML = `<span class="eval-symbol">${escapeHtml(a.eval_symbol || "")}</span>${escapeHtml(capitalise(a.verdict))} · depth ${a.depth_reached}`;
     prog.hidden = true;
   } else {
     cap.textContent = `Searching · depth ${a.depth_reached} of ${state.depth}`;
@@ -246,6 +251,8 @@ function applyPosition(data, animate = null) {
     fen: data.fen, turn: data.turn, status: data.status, result: data.result, inCheck: data.in_check,
     legal: data.legal_moves, selected: null, profile: data.profile,
   });
+  setAskMode(false);
+  closeQuestion();
   clearAnalysis();
   renderBoard(animate);
   renderEval();
@@ -302,6 +309,7 @@ async function undo() {
 // ---------------------------------------------------------------- input: click, drag, promotion
 function canMove() {
   if (inPreview() || state.status !== "ok") return false;
+  if (state.askMode) return true;   // asking about a move never plays it, so any legal move may be asked about
   if (state.game.active) return !state.game.over && !state.game.thinking && state.turn === state.game.player;
   return true;
 }
@@ -317,6 +325,12 @@ async function tryMove(from, to, dragged) {
     uci = from + to + piece;
   }
   state.selected = null;
+  if (state.askMode) {              // "Why not my move?": ask instead of playing
+    setAskMode(false);
+    renderBoard();
+    askAbout(uci, "why_not");
+    return true;
+  }
   await playMove(uci, !dragged);
   return true;
 }
@@ -501,6 +515,12 @@ async function analyse() {
   }
 }
 
+const NAG_CLASS = { "!!": "brilliant", "!": "only", "?!": "inaccuracy", "?": "mistake", "??": "blunder" };
+function nagBadge(j) {
+  if (!j || !j.symbol) return "";
+  return `<span class="nag nag-${NAG_CLASS[j.symbol]}" title="${escapeHtml(j.label)}">${escapeHtml(j.symbol)}</span>`;
+}
+
 function renderCandidates() {
   const a = state.analysis;
   $("candidates").innerHTML = a.candidates.map((c) => {
@@ -509,10 +529,13 @@ function renderCandidates() {
     const chips = moves.slice(0, 16).map((m, i) =>
       `<button class="chip${state.activeRank === c.rank && state.previewPly === i ? " on" : ""}" data-ply="${i}" type="button">` +
       `${m.n ? `<span class="n">${escapeHtml(m.n)}</span>` : ""}${escapeHtml(m.san)}</button>`).join("");
+    const j = c.judgement || {};
+    const why = a.final ? `<button class="why" type="button" data-why="${c.uci}" title="Ask the coach why ${escapeHtml(c.san)}">Why?</button>` : "";
     return `<li class="row r${c.rank}${state.activeRank === c.rank ? " active" : ""}" data-rank="${c.rank}">
-      <div class="row-main">
+      <div class="row-main${why ? " has-why" : ""}">
         <span class="rank">${c.rank}</span>
-        <span class="san">${escapeHtml(c.san)}</span>
+        <span class="san">${escapeHtml(c.san)}${nagBadge(j)}</span>
+        ${why}
         <span class="score">${escapeHtml(c.score.text)}</span>
       </div>
       <div class="line-preview">${escapeHtml(previewText)}</div>
@@ -566,6 +589,11 @@ function renderInsights() {
   if (glance.length) {
     cards.push(`<div class="card"><div class="card-title">At a glance</div><ul>${glance.map((n) => `<li>${escapeHtml(n)}</li>`).join("")}</ul></div>`);
   }
+  if (p.concepts && p.concepts.length) {
+    const items = p.concepts.map((c) =>
+      `<div class="concept"><div>${escapeHtml(c.text)}</div><div class="concept-def">${escapeHtml(c.definition)}</div></div>`).join("");
+    cards.push(`<div class="card"><div class="card-title">Strategic concepts</div>${items}</div>`);
+  }
   for (const [label, title] of INSIGHTS) {
     const r = byLabel[label];
     if (!r || (r.white === NONE && r.black === NONE)) continue;
@@ -595,7 +623,31 @@ function insightCard(title, white, black) {
 function updateCoachState() {
   const ready = !!(state.analysis && state.analysis.final && state.analysis.candidates.length);
   $("btn-explain").disabled = !ready || state.explaining;
-  $("coach-empty").hidden = ready || $("explanation").innerHTML !== "";
+  $("coach-empty").hidden = ready || $("explanation").innerHTML !== "" || state.question !== null;
+}
+
+// Underline the first use of each vocabulary term, with its definition on hover.
+function highlightTerms(html) {
+  const terms = Object.values(state.vocab)
+    .map((t) => ({ ...t, base: t.name.replace(/\s*\(.*\)$/, "") }))   // "isolated queen's pawn (IQP)" -> "isolated queen's pawn"
+    .sort((a, b) => b.base.length - a.base.length);
+  const used = new Set();
+  const inserted = [];   // finished <abbr> tags, kept out of the text until the end so later terms cannot match inside them
+  return html.split(/(<[^>]+>)/).map((part) => {
+    if (part.startsWith("<")) return part;
+    for (const t of terms) {
+      if (used.has(t.base)) continue;
+      const re = new RegExp(`\\b(${t.base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/'/g, "(?:'|&#39;|’)")}s?)\\b`, "i");
+      if (re.test(part)) {
+        used.add(t.base);
+        part = part.replace(re, (match) => {
+          inserted.push(`<abbr class="term" title="${escapeHtml(t.definition)}">${match}</abbr>`);
+          return `\u0000${inserted.length - 1}\u0000`;
+        });
+      }
+    }
+    return part.replace(/\u0000(\d+)\u0000/g, (_, n) => inserted[Number(n)]);
+  }).join("");
 }
 
 async function explain() {
@@ -609,20 +661,9 @@ async function explain() {
   state.explaining = true;
   updateCoachState();
   try {
-    const res = await api("/api/explain", { fen, depth: state.depth });
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let text = "";
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (fen !== state.fen) { reader.cancel(); return; }
-      text += decoder.decode(value, { stream: true });
-      $("coach-loading").hidden = true;
-      box.innerHTML = renderMarkdown(text) + '<span class="cursor"></span>';
-    }
-    box.innerHTML = renderMarkdown(text);
-    $("coach-note").hidden = false;
+    const res = await api("/api/explain", { fen, depth: state.depth, level: state.level });
+    const finished = await streamText(res, box, $("coach-loading"), () => fen !== state.fen);
+    if (finished) $("coach-note").hidden = false;
   } catch (err) {
     box.innerHTML = "";
     $("explain-error").textContent = err.message;
@@ -630,6 +671,107 @@ async function explain() {
     $("coach-loading").hidden = true;
     state.explaining = false;
     updateCoachState();
+  }
+}
+
+// Show streamed model text in ``box``; returns false if ``stale()`` stopped it early.
+async function streamText(res, box, loading, stale) {
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let text = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (stale()) { reader.cancel(); return false; }
+    text += decoder.decode(value, { stream: true });
+    loading.hidden = true;
+    box.innerHTML = renderMarkdown(text) + '<span class="cursor"></span>';
+  }
+  box.innerHTML = highlightTerms(renderMarkdown(text));
+  return true;
+}
+
+// ---------------------------------------------------------------- "Why this move?" / "Why not that move?"
+function setAskMode(on) {
+  state.askMode = on;
+  $("btn-why-not").classList.toggle("on", on);
+  $("btn-why-not").textContent = on ? "Cancel" : "Why not my move?";
+  $("ask-hint").hidden = !on;
+  document.querySelector(".board-card").classList.toggle("asking", on);
+}
+
+function closeQuestion() {
+  if (state.question?.controller) state.question.controller.abort();
+  state.question = null;
+  $("question").hidden = true;
+  $("q-facts").innerHTML = "";
+  $("q-answer").innerHTML = "";
+  $("q-error").textContent = "";
+  $("q-form").hidden = true;
+  updateCoachState();
+}
+
+function moveLine(sans, fen) {
+  return numberedMoves(sans, fen).slice(0, 8).map((m) => `${m.n}${m.n.endsWith(".") ? " " : ""}${m.san}`).join(" ");
+}
+
+function renderQuestionFacts(c) {
+  const mover = state.turn === "white" ? "White" : "Black";
+  const j = c.judgement;
+  const fact = (label, value) => `<div class="fact"><span>${label}</span><span>${value}</span></div>`;
+  const rows = [];
+  rows.push(fact("Verdict", `${escapeHtml(c.move.san)}${nagBadge(j)} ${escapeHtml(j.label)}`));
+  if (c.is_best) rows.push(fact("Evaluation", `${escapeHtml(c.move.score.text)} (engine's first choice)`));
+  else {
+    const gap = c.gap_pawns === null ? "" : `, ${c.gap_pawns.toFixed(2)} worse for ${mover}`;
+    rows.push(fact("Evaluation", `${escapeHtml(c.move.score.text)} against ${escapeHtml(c.best.san)} ${escapeHtml(c.best.score.text)}${gap}`));
+  }
+  rows.push(fact("Line", `<span class="mono">${escapeHtml(moveLine(c.move.pv_san, c.fen))}</span>`));
+  if (c.refutation_san.length) rows.push(fact("Refutation", `<span class="mono">${escapeHtml(c.refutation_san.slice(0, 4).join(" "))}</span>`));
+  if (!c.is_best) rows.push(fact("Engine's move", `<span class="mono">${escapeHtml(moveLine(c.best.pv_san, c.fen))}</span>`));
+  const mat = c.move_material;
+  if (mat.change) rows.push(fact("Material", `${mover} ${mat.change > 0 ? "wins" : "loses"} ${Math.abs(mat.change)} point${Math.abs(mat.change) === 1 ? "" : "s"} within ${mat.plies} half-moves`));
+  if (c.move_changes.length) rows.push(fact("Changes", `<ul>${c.move_changes.slice(0, 6).map((t) => `<li>${escapeHtml(t)}</li>`).join("")}</ul>`));
+  return rows.join("");
+}
+
+async function askAbout(uci, kind, followUp = null) {
+  const legal = state.legal.find((m) => m.uci === uci);
+  if (!legal) return;
+  if (state.question?.controller) state.question.controller.abort();
+  const controller = new AbortController();
+  const fen = state.fen;
+  const sameMove = followUp && state.question && state.question.uci === uci;
+  state.question = { kind, uci, san: legal.san, controller };
+  selectTab("coach");
+  $("question").hidden = false;
+  $("q-title").textContent = kind === "why" ? `Why ${legal.san}?` : `Why not ${legal.san}?`;
+  $("q-error").textContent = "";
+  $("q-answer").innerHTML = "";
+  $("q-form").hidden = true;
+  if (!sameMove) $("q-facts").innerHTML = `<p class="ask-hint">Stockfish is checking ${escapeHtml(legal.san)}…</p>`;
+  $("q-loading").hidden = false;
+  updateCoachState();
+  const body = { fen, move: uci, kind, depth: state.depth, level: state.level, question: followUp };
+  const stale = () => state.question?.controller !== controller || fen !== state.fen;
+  try {
+    if (!sameMove) {
+      const facts = await (await api("/api/move/compare", body, controller.signal)).json();
+      if (stale()) return;
+      $("q-facts").innerHTML = renderQuestionFacts(facts);
+    }
+    const res = await api("/api/move/explain", body, controller.signal);
+    if (await streamText(res, $("q-answer"), $("q-loading"), stale)) {
+      $("q-form").hidden = false;
+      $("q-input").value = "";
+    }
+  } catch (err) {
+    if (err.name !== "AbortError" && !stale()) {
+      $("q-error").textContent = err.message;
+      $("q-form").hidden = false;
+    }
+  } finally {
+    if (!stale()) $("q-loading").hidden = true;
   }
 }
 
@@ -814,6 +956,8 @@ document.querySelectorAll("#pane-moves .mini-seg button").forEach((b) => b.addEv
 }));
 
 $("candidates").addEventListener("click", (e) => {
+  const why = e.target.closest(".why");
+  if (why) { askAbout(why.dataset.why, "why"); return; }
   const chip = e.target.closest(".chip");
   const row = e.target.closest(".row");
   if (!row) return;
@@ -827,6 +971,28 @@ $("candidates").addEventListener("mouseover", (e) => {
   if (rank !== state.hoverRank) { state.hoverRank = rank; renderArrows(); }
 });
 $("candidates").addEventListener("mouseleave", () => { state.hoverRank = null; renderArrows(); });
+
+// Coach: level, "Why not my move?", follow-up questions
+function setLevel(level) {
+  state.level = level;
+  localStorage.setItem("kfactor-level", level);
+  document.querySelectorAll("#level-seg button").forEach((x) => x.classList.toggle("on", x.dataset.level === level));
+}
+document.querySelectorAll("#level-seg button").forEach((b) => b.addEventListener("click", () => setLevel(b.dataset.level)));
+setLevel(state.level);
+$("btn-why-not").addEventListener("click", () => {
+  if (!state.askMode && state.status !== "ok") { $("engine-error").textContent = "The game is over in this position."; return; }
+  if (inPreview()) setPreview(null);
+  setAskMode(!state.askMode);
+  state.selected = null;
+  renderBoard();
+});
+$("btn-q-close").addEventListener("click", closeQuestion);
+$("q-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const text = $("q-input").value.trim();
+  if (text && state.question) askAbout(state.question.uci, state.question.kind, text);
+});
 
 // Game tab
 document.querySelectorAll("#color-seg button").forEach((b) => b.addEventListener("click", () => {
@@ -865,6 +1031,7 @@ document.addEventListener("keydown", (e) => {
   if (fenDialog.open || $("pgn-dialog").open || !$("promo").hidden || typing || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key === " ") { e.preventDefault(); if (!state.analysing) analyse(); }
   else if (e.key === "f" || e.key === "F") { state.flipped = !state.flipped; renderBoard(); }
+  else if (e.key === "Escape" && state.askMode) { setAskMode(false); state.selected = null; renderBoard(); }
   else if (e.key === "Escape" && inPreview()) setPreview(null);
   else if (e.key === "ArrowRight" && activeCandidate()) { e.preventDefault(); setPreview(state.previewPly === null ? 0 : state.previewPly + 1, true); }
   else if (e.key === "ArrowLeft" && activeCandidate()) { e.preventDefault(); setPreview(state.previewPly === null ? null : state.previewPly - 1); }
@@ -880,5 +1047,6 @@ document.addEventListener("keydown", (e) => {
     slider.value = Math.min(info.elo_max, Math.max(info.elo_min, 1800));
     $("elo-label").textContent = slider.value;
   } catch { /* keep the default range */ }
+  try { state.vocab = await (await api("/api/vocabulary")).json(); } catch { /* terms just won't be underlined */ }
   await loadPosition(START_FEN);
 })();
