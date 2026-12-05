@@ -5,9 +5,6 @@ See `GDD.md` for the full design and `docs/DECISIONS.md` for choices that refine
 
 ## What works now (prototype)
 
-- Apple-style local web page (light and dark): green chessboard with drag-and-drop or click-to-move,
-  a promotion picker and sliding pieces, a toolbar, a large evaluation with a plain-words verdict, and
-  Moves / Insights / Coach / Game tabs.
 - Play against Stockfish at a chosen strength (1320–3190 Elo), with take-back, resign and a move list.
 - Export the game as PGN (copy or download).
 - Candidate moves stream in as Stockfish searches; tap one to step through its line on the board.
