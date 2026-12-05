@@ -21,6 +21,8 @@ def test_prompt_contains_pieces_material_and_lines() -> None:
     assert "1. Ra8#  eval #1" in prompt
     assert "line: 1. Kf2" in prompt
     assert "Side to move: White" in prompt
+    assert "King | Castling rights: White none; Black none" in prompt
+    assert "Pawns | Passed:" in prompt
 
 
 def test_verdict_wording() -> None:

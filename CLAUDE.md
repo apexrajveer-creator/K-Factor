@@ -1,9 +1,9 @@
-# Chess AI Coach — instructions for Claude
+# K-factor (Chess AI Coach) — instructions for Claude
 
 - Read `GDD.md` before architectural decisions; read `docs/DECISIONS.md` too — where they differ, DECISIONS.md wins.
-- Current state: Phase 1–2 done; working web prototype with an unverified local-LLM explanation. Next: Phase 3 (positional features).
+- Current state: Phases 1–3 done; Apple-style (Liquid Glass) web prototype with streamed engine results, drag-and-drop, play vs Stockfish and PGN export; local-LLM explanation is still unverified. Next: Phase 4 (PGN knowledge base) or Phase 6 (claim checking).
 - Key choices: local single user; Position Coach first; Stockfish depth 25, MultiPV 3;
-  local LLM via Ollama (6–8 GB VRAM); FastAPI + plain HTML page; knowledge base = annotated PGN files, one per pattern.
+  local LLM via Ollama (6–8 GB VRAM); FastAPI + plain HTML page (Apple style, green board); knowledge base = annotated PGN files, one per pattern.
 - Build incrementally. Do not create modules for future phases before they are needed.
 - Never fabricate engine evaluations or variations; engine output and strategic interpretation stay separate.
 - Secrets go in `.env` (never committed); `.env.example` documents the variables.

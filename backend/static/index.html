@@ -3,65 +3,181 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Chess AI Coach</title>
-  <link rel="stylesheet" href="/static/style.css?v=2">
+  <meta name="color-scheme" content="light dark">
+  <title>K-factor</title>
+  <link rel="stylesheet" href="/static/style.css?v=13">
 </head>
 <body>
-  <header>
-    <h1>Chess AI Coach</h1>
-    <span class="tag">Prototype</span>
-  </header>
-
-  <main>
-    <section class="board-col">
-      <div id="board" class="board" aria-label="Chessboard"></div>
-      <div class="board-status" id="board-status"></div>
-      <div class="controls">
-        <button id="btn-start" type="button">Start position</button>
-        <button id="btn-undo" type="button">Undo</button>
-        <button id="btn-flip" type="button">Flip board</button>
-      </div>
-      <form id="fen-form" class="fen-form">
-        <label for="fen-input">FEN</label>
-        <div class="fen-row">
-          <input id="fen-input" type="text" spellcheck="false" autocomplete="off">
-          <button type="submit">Load</button>
+  <div class="app">
+    <aside class="inspector">
+      <header class="inspector-head">
+        <h1>K-factor</h1>
+        <p class="subtitle">Positional chess coach</p>
+        <div class="eval-block" aria-live="polite">
+          <div class="eval-num" id="eval-num">&ndash;</div>
+          <div class="eval-caption" id="eval-caption"><span id="turn-text">White to move</span></div>
+          <div class="progress" id="progress" hidden><span id="progress-bar"></span></div>
         </div>
-      </form>
-      <p class="error" id="board-error" role="alert"></p>
-    </section>
+        <p class="error" id="board-error" role="alert"></p>
+      </header>
+      <div class="segmented" role="tablist" aria-label="Inspector">
+        <button role="tab" data-tab="moves" aria-selected="true">Moves</button>
+        <button role="tab" data-tab="insights" aria-selected="false">Insights</button>
+        <button role="tab" data-tab="coach" aria-selected="false">Coach</button>
+        <button role="tab" data-tab="game" aria-selected="false">Game</button>
+      </div>
 
-    <section class="analysis-col">
-      <div class="panel">
-        <div class="panel-head">
-          <h2>Engine analysis</h2>
-          <div class="engine-opts">
-            <label for="depth">Depth</label>
-            <select id="depth">
-              <option value="15">15</option>
-              <option value="20">20</option>
-              <option value="25" selected>25</option>
-            </select>
-            <button id="btn-analyse" class="primary" type="button">Analyse</button>
+      <div class="pane" id="pane-moves" role="tabpanel">
+        <div class="pane-head">
+          <h2>Candidate moves</h2>
+          <div class="mini-seg" role="group" aria-label="Search depth">
+            <button data-depth="15" type="button">15</button>
+            <button data-depth="20" type="button">20</button>
+            <button data-depth="25" type="button" class="on">25</button>
           </div>
         </div>
-        <div id="engine-meta" class="meta"></div>
-        <ol id="candidates" class="candidates"></ol>
+        <div id="moves-empty" class="empty">
+          <div class="empty-icon"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></svg></div>
+          <p class="empty-title">No analysis yet</p>
+          <p class="empty-text">Press Analyse or the space bar. Moves appear within seconds and sharpen as Stockfish searches deeper.</p>
+        </div>
+        <ul id="candidates" class="list"></ul>
+        <p class="footnote" id="engine-meta"></p>
         <p class="error" id="engine-error" role="alert"></p>
       </div>
 
-      <div class="panel">
-        <div class="panel-head">
-          <h2>Coach explanation</h2>
-          <button id="btn-explain" type="button" disabled>Explain</button>
+      <div class="pane" id="pane-insights" role="tabpanel" hidden>
+        <div class="pane-head"><h2>Insights</h2></div>
+        <p class="footnote top">Detected from the board. Facts, not verdicts: whether they help or hurt depends on the position.</p>
+        <div id="insights" class="cards"></div>
+        <details class="details">
+          <summary>All details</summary>
+          <table class="table" id="profile-table"><tbody></tbody></table>
+        </details>
+      </div>
+
+      <div class="pane" id="pane-coach" role="tabpanel" hidden>
+        <div class="pane-head">
+          <h2>Coach</h2>
+          <button id="btn-explain" class="btn-filled" type="button" disabled>Explain</button>
         </div>
-        <p class="note">Written by a local model from the engine lines above. Not yet fact-checked: verify anything surprising against the lines.</p>
-        <div id="explanation" class="explanation"></div>
+        <div id="coach-empty" class="empty">
+          <div class="empty-icon"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg></div>
+          <p class="empty-title">Analyse first</p>
+          <p class="empty-text">The coach explains the engine's candidate moves using the position's insights.</p>
+        </div>
+        <div id="coach-loading" class="thinking" hidden><span></span><span></span><span></span></div>
+        <article id="explanation" class="article"></article>
+        <p class="footnote" id="coach-note" hidden>Written by a local language model. Not fact-checked yet, so verify anything surprising against the engine lines.</p>
         <p class="error" id="explain-error" role="alert"></p>
       </div>
-    </section>
-  </main>
 
-  <script src="/static/app.js?v=2"></script>
+      <div class="pane" id="pane-game" role="tabpanel" hidden>
+        <div class="pane-head">
+          <h2>Game</h2>
+          <button id="btn-pgn-2" class="btn-plain" type="button">Export PGN</button>
+        </div>
+
+        <section class="group" id="play-setup">
+          <div class="group-row">
+            <span>Play as</span>
+            <div class="mini-seg" id="color-seg" role="group" aria-label="Your colour">
+              <button data-color="white" type="button" class="on">White</button>
+              <button data-color="black" type="button">Black</button>
+              <button data-color="random" type="button">Random</button>
+            </div>
+          </div>
+          <div class="group-row">
+            <label for="elo">Stockfish strength</label>
+            <span class="value" id="elo-label">1800</span>
+          </div>
+          <div class="group-row slider-row">
+            <input type="range" id="elo" min="1320" max="3190" step="10" value="1800" aria-label="Stockfish strength">
+          </div>
+          <div class="group-row">
+            <button id="btn-new-game" class="btn-filled wide" type="button">Play vs Stockfish</button>
+          </div>
+        </section>
+
+        <section class="group" id="play-status" hidden>
+          <div class="group-row">
+            <span id="play-title">You are White</span>
+            <span class="value" id="play-elo"></span>
+          </div>
+          <div class="group-row"><span class="status-text" id="play-text">Your move</span></div>
+          <div class="group-row actions">
+            <button id="btn-takeback" class="btn-plain" type="button">Take back</button>
+            <button id="btn-resign" class="btn-plain danger" type="button">Resign</button>
+            <span class="spacer"></span>
+            <button id="btn-end-game" class="btn-plain" type="button">New game…</button>
+          </div>
+        </section>
+
+        <h3 class="section-title">Moves</h3>
+        <p class="footnote" id="moves-none">No moves yet. Play on the board or start a game.</p>
+        <ol id="move-list" class="move-list"></ol>
+      </div>
+    </aside>
+    <section class="stage">
+        <nav class="toolbar glass" aria-label="Board controls">
+          <button id="btn-analyse" class="tool-primary" type="button" title="Analyse (Space)" aria-label="Analyse">
+            <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></svg>
+          </button>
+          <span class="tool-sep" aria-hidden="true"></span>
+          <button id="btn-start" class="tool" type="button" title="Start position" aria-label="Start position">
+            <svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.3-5.7"/><path d="M4 4v4h4"/></svg>
+          </button>
+          <button id="btn-undo" class="tool" type="button" title="Undo" aria-label="Undo">
+            <svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>
+          </button>
+          <button id="btn-flip" class="tool" type="button" title="Flip board (F)" aria-label="Flip board">
+            <svg viewBox="0 0 24 24"><path d="M7 4v16"/><path d="m3 8 4-4 4 4"/><path d="M17 20V4"/><path d="m21 16-4 4-4-4"/></svg>
+          </button>
+          <button id="btn-fen" class="tool" type="button" title="Position from FEN" aria-label="Position from FEN">
+            <svg viewBox="0 0 24 24"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/><path d="M10 13h6M10 17h6"/></svg>
+          </button>
+          <button id="btn-pgn" class="tool" type="button" title="Export game as PGN" aria-label="Export game as PGN">
+            <svg viewBox="0 0 24 24"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg>
+          </button>
+        </nav>
+      <div class="board-card">
+        <div id="board" class="board" aria-label="Chessboard"></div>
+        <svg id="arrows" class="arrows" viewBox="0 0 8 8" preserveAspectRatio="none" aria-hidden="true"></svg>
+        <div id="promo" class="promo" hidden></div>
+        <div id="preview-pill" class="preview-pill glass" hidden>
+          <span id="preview-text"></span>
+          <button id="btn-preview-done" class="pill-btn" type="button">Done</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <dialog id="fen-dialog" class="sheet">
+    <form method="dialog" id="fen-form">
+      <h3>Position from FEN</h3>
+      <input id="fen-input" type="text" spellcheck="false" autocomplete="off" aria-label="FEN">
+      <p class="error" id="fen-error" role="alert"></p>
+      <div class="sheet-actions">
+        <button type="button" id="btn-copy-fen" class="btn-plain">Copy current</button>
+        <span class="spacer"></span>
+        <button type="button" id="btn-fen-cancel" class="btn-plain">Cancel</button>
+        <button type="submit" class="btn-filled">Load</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="pgn-dialog" class="sheet">
+    <h3>Game PGN</h3>
+    <textarea id="pgn-text" readonly spellcheck="false" aria-label="PGN"></textarea>
+    <p class="error" id="pgn-error" role="alert"></p>
+    <div class="sheet-actions">
+      <button type="button" id="btn-pgn-copy" class="btn-plain">Copy</button>
+      <button type="button" id="btn-pgn-download" class="btn-plain">Download .pgn</button>
+      <span class="spacer"></span>
+      <button type="button" id="btn-pgn-done" class="btn-filled">Done</button>
+    </div>
+  </dialog>
+
+  <script src="/static/app.js?v=13"></script>
 </body>
 </html>

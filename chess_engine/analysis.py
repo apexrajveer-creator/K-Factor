@@ -7,7 +7,9 @@ words like "better" or "winning" belong to later layers.
 
 from __future__ import annotations
 
+import threading
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -89,6 +91,7 @@ class CandidateMove:
     pv_uci: list[str]
     pv_san: list[str]
     pv_text: str
+    pv_fens: list[str] = field(default_factory=list)  # position after each move of the line
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -99,6 +102,7 @@ class CandidateMove:
             "pv_uci": self.pv_uci,
             "pv_san": self.pv_san,
             "pv_text": self.pv_text,
+            "pv_fens": self.pv_fens,
         }
 
 
@@ -113,6 +117,7 @@ class PositionAnalysis:
     depth_reached: int = 0
     engine: str | None = None
     elapsed_seconds: float = 0.0
+    final: bool = True  # False for an in-progress snapshot from a streaming search
 
     @property
     def board(self) -> chess.Board:
@@ -127,7 +132,30 @@ class PositionAnalysis:
             "depth_reached": self.depth_reached,
             "engine": self.engine,
             "elapsed_seconds": round(self.elapsed_seconds, 2),
+            "final": self.final,
+            "verdict": verdict(self.candidates[0].score) if self.candidates else None,
         }
+
+
+def verdict(score: Score) -> str:
+    """Fixed wording for an evaluation, computed from the number alone.
+
+    Thresholds (pawns): under 0.30 equal, under 0.70 slightly better,
+    under 1.50 clearly better, otherwise winning.
+    """
+    if score.mate is not None:
+        side = "White" if score.mate > 0 else "Black"
+        return f"{side} has a forced mate in {abs(score.mate)}"
+    cp = score.cp or 0
+    side = "White" if cp > 0 else "Black"
+    size = abs(cp)
+    if size < 30:
+        return "the position is roughly equal"
+    if size < 70:
+        return f"{side} is slightly better"
+    if size < 150:
+        return f"{side} is clearly better"
+    return f"{side} is winning"
 
 
 def parse_fen(fen: str) -> chess.Board:
@@ -161,11 +189,13 @@ def _build_candidate(board: chess.Board, info: chess.engine.InfoDict, rank: int)
         raise EngineError(f"Stockfish returned no line or score for candidate {rank}.")
     replay = board.copy(stack=False)
     pv_san: list[str] = []
+    pv_fens: list[str] = []
     for move in pv:
         if move not in replay.legal_moves:
             raise EngineError(f"Stockfish line {rank} contains an illegal move: {move.uci()}")
         pv_san.append(replay.san(move))
         replay.push(move)
+        pv_fens.append(replay.fen())
     return CandidateMove(
         rank=rank,
         uci=pv[0].uci(),
@@ -174,6 +204,7 @@ def _build_candidate(board: chess.Board, info: chess.engine.InfoDict, rank: int)
         pv_uci=[m.uci() for m in pv],
         pv_san=pv_san,
         pv_text=board.variation_san(pv),
+        pv_fens=pv_fens,
     )
 
 
@@ -222,3 +253,50 @@ def analyse_position(
         engine=engine_name,
         elapsed_seconds=elapsed,
     )
+
+
+def iter_analyse_position(
+    fen: str,
+    depth: int = DEFAULT_DEPTH,
+    num_candidates: int = DEFAULT_CANDIDATES,
+    engine: StockfishEngine | None = None,
+    stop: threading.Event | None = None,
+    min_depth: int = 6,
+) -> Iterator[PositionAnalysis]:
+    """Like ``analyse_position`` but yields improving snapshots as Stockfish searches.
+
+    Snapshots below ``min_depth`` are skipped (they change too fast to read).
+    The last item has ``final=True`` unless ``stop`` was set.
+    """
+    if depth < 1 or num_candidates < 1:
+        raise ValueError("depth and num_candidates must be at least 1")
+    board = parse_fen(fen)
+    side = side_name(board.turn)
+    outcome = board.outcome()
+    if outcome is not None:
+        yield PositionAnalysis(fen=board.fen(), side_to_move=side, status=outcome.termination.name.lower())
+        return
+
+    multipv = min(num_candidates, board.legal_moves.count())
+    own_engine = engine is None
+    active = engine or StockfishEngine()
+    try:
+        name = active.name
+        started = time.perf_counter()
+        for lines, final in active.iter_search(board, depth, multipv, stop):
+            reached = min(int(ln.get("depth", 0)) for ln in lines)
+            if not final and reached < min(min_depth, depth):
+                continue
+            yield PositionAnalysis(
+                fen=board.fen(),
+                side_to_move=side,
+                status="ok",
+                candidates=[_build_candidate(board, ln, rank) for rank, ln in enumerate(lines, start=1)],
+                depth_reached=reached,
+                engine=name,
+                elapsed_seconds=time.perf_counter() - started,
+                final=final,
+            )
+    finally:
+        if own_engine:
+            active.close()

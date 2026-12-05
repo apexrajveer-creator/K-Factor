@@ -150,3 +150,26 @@ def test_full_depth_25(engine: StockfishEngine) -> None:
     assert result.depth_reached >= 25
     assert len(result.candidates) == 3
     print(f"\ndepth 25 took {result.elapsed_seconds:.1f}s")
+
+
+def test_iter_analyse_yields_partials_then_final(engine: StockfishEngine) -> None:
+    from chess_engine import iter_analyse_position
+    snaps = list(iter_analyse_position(START, depth=12, engine=engine))
+    assert snaps[-1].final and not any(s.final for s in snaps[:-1])
+    assert snaps[0].depth_reached >= 6
+    for s in snaps:
+        for c in s.candidates:
+            assert chess.Board(c.pv_fens[-1]).is_valid()
+
+
+def test_iter_analyse_stops_early(engine: StockfishEngine) -> None:
+    import threading
+    from chess_engine import iter_analyse_position
+    stop = threading.Event()
+    seen = []
+    for snap in iter_analyse_position(START, depth=30, engine=engine, stop=stop):
+        seen.append(snap)
+        stop.set()
+    assert seen and not seen[-1].final
+    # the engine is free again afterwards
+    assert analyse_position(START, depth=5, engine=engine).final

@@ -1,12 +1,19 @@
-# Chess AI Coach
+# K-factor
 
-An AI chess coach that explains positions like a strong human coach, for players around 1800–2300.
+A positional chess coach: an AI coach that explains positions like a strong human coach, for players around 1800–2300.
 See `GDD.md` for the full design and `docs/DECISIONS.md` for choices that refine it.
 
 ## What works now (prototype)
 
-- Local web page: chessboard (click to move), FEN loading, undo, flip.
-- Stockfish analysis: top 3 moves at depth 25 (~15–25 s), each with evaluation and line.
+- Apple-style local web page (light and dark): green chessboard with drag-and-drop or click-to-move,
+  a promotion picker and sliding pieces, a toolbar, a large evaluation with a plain-words verdict, and
+  Moves / Insights / Coach / Game tabs.
+- Play against Stockfish at a chosen strength (1320–3190 Elo), with take-back, resign and a move list.
+- Export the game as PGN (copy or download).
+- Candidate moves stream in as Stockfish searches; tap one to step through its line on the board.
+- Position profile (Phase 3): pawn structure, files, outposts, weak squares, bishops, king safety and
+  material imbalances, detected mechanically and shown as facts, not verdicts.
+- Stockfish analysis: top 3 moves at depth 25 (first moves in ~1 s, final in ~15–25 s).
 - Coach explanation from a local model (Ollama, `qwen2.5:7b-instruct`), streamed as it is written (~75 s).
   **Not fact-checked yet**: the 7B model still makes concrete chess errors (see DECISIONS.md).
 
@@ -47,6 +54,7 @@ Command-line analysis without the web page:
 | Folder | Role |
 |---|---|
 | `chess_engine/` | Stockfish wrapper, FEN validation, verified candidate moves |
+| `positional_analysis/` | Mechanical positional features (Phase 3) |
 | `llm/` | Ollama client and prompt building (facts only) |
 | `backend/` | FastAPI server and the static web page |
 | `tests/` | pytest suite |
