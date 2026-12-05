@@ -414,3 +414,18 @@ abbr.term { text-decoration: underline dotted color-mix(in srgb, var(--accent) 7
 .kind { font-size: 11px; font-weight: 600; text-transform: lowercase; color: var(--label-2);
   border: 1px solid var(--sep); border-radius: 999px; padding: 0 6px; margin-left: 4px; }
 .kind-dynamic { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+
+/* "why not my move" row: sits under the candidate list as its last, quieter entry */
+.ask-row { display: grid; grid-template-columns: 26px 1fr auto; align-items: center; gap: 10px; width: 100%;
+  margin-top: 8px; padding: 11px 14px; border: 1px dashed var(--sep); border-radius: 14px; background: transparent;
+  color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background 0.15s ease, border-color 0.15s ease; }
+.ask-row[hidden] { display: none; }
+.ask-row:hover { background: color-mix(in srgb, var(--fill) 70%, transparent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.ask-icon { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 14px;
+  color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.ask-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.ask-title { font-weight: 600; }
+.ask-row .ask-hint { font-size: 13px; color: var(--label-2); }
+.ask-action { font-size: 13px; font-weight: 600; color: var(--accent); white-space: nowrap; }
+.ask-row.on { border-style: solid; border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.ask-row.on .ask-icon { color: #fff; background: var(--accent); }

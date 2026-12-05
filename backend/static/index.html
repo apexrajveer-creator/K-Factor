@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>K-factor</title>
-  <link rel="stylesheet" href="/static/style.css?v=16">
+  <link rel="stylesheet" href="/static/style.css?v=17">
 </head>
 <body>
   <div class="app">
@@ -42,10 +42,14 @@
           <p class="empty-text">Press Analyse or the space bar. Moves appear within seconds and sharpen as Stockfish searches deeper.</p>
         </div>
         <ul id="candidates" class="list"></ul>
-        <div class="ask-bar">
-          <button id="btn-why-not" class="btn-tinted" type="button">Why not my move?</button>
-          <span class="ask-hint" id="ask-hint" hidden>Play the move you were considering on the board. Esc cancels.</span>
-        </div>
+        <button id="btn-why-not" class="ask-row" type="button" hidden>
+          <span class="ask-icon" aria-hidden="true">?</span>
+          <span class="ask-text">
+            <span class="ask-title" id="ask-title">Had another move in mind?</span>
+            <span class="ask-hint" id="ask-hint">Play it on the board and the coach explains how it compares.</span>
+          </span>
+          <span class="ask-action" id="ask-action">Ask why not</span>
+        </button>
         <p class="footnote" id="engine-meta"></p>
         <p class="error" id="engine-error" role="alert"></p>
       </div>
@@ -201,6 +205,6 @@
     </div>
   </dialog>
 
-  <script src="/static/app.js?v=16"></script>
+  <script src="/static/app.js?v=17"></script>
 </body>
 </html>

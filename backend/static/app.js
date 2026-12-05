@@ -448,6 +448,7 @@ function clearAnalysis() {
   $("moves-empty").hidden = false;
   $("engine-meta").textContent = "";
   $("engine-error").textContent = "";
+  updateAskRow();
   $("explanation").innerHTML = "";
   $("explain-error").textContent = "";
   $("coach-note").hidden = true;
@@ -537,6 +538,7 @@ function nagBadge(j) {
 
 function renderCandidates() {
   const a = state.analysis;
+  updateAskRow();
   $("candidates").innerHTML = a.candidates.map((c) => {
     const moves = numberedMoves(c.pv_san, a.fen);
     const previewText = moves.slice(0, 10).map((m) => `${m.n}${m.n.endsWith(".") ? " " : ""}${m.san}`).join(" ");
@@ -732,9 +734,18 @@ async function streamText(res, box, loading, stale) {
 function setAskMode(on) {
   state.askMode = on;
   $("btn-why-not").classList.toggle("on", on);
-  $("btn-why-not").textContent = on ? "Cancel" : "Why not my move?";
-  $("ask-hint").hidden = !on;
+  $("ask-title").textContent = on ? "Play your move on the board" : "Had another move in mind?";
+  $("ask-hint").textContent = on ? "The coach will compare it with the engine's best move. Esc cancels."
+                                 : "Play it on the board and the coach explains how it compares.";
+  $("ask-action").textContent = on ? "Cancel" : "Ask why not";
+  updateAskRow();
   document.querySelector(".board-card").classList.toggle("asking", on);
+}
+
+// The "why not" row belongs to the candidate list: shown once the analysis is finished.
+function updateAskRow() {
+  const a = state.analysis;
+  $("btn-why-not").hidden = !(state.askMode || (a && a.final && a.candidates.length));
 }
 
 function closeQuestion() {
