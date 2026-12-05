@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chess AI Coach</title>
+  <link rel="stylesheet" href="/static/style.css?v=2">
+</head>
+<body>
+  <header>
+    <h1>Chess AI Coach</h1>
+    <span class="tag">Prototype</span>
+  </header>
+
+  <main>
+    <section class="board-col">
+      <div id="board" class="board" aria-label="Chessboard"></div>
+      <div class="board-status" id="board-status"></div>
+      <div class="controls">
+        <button id="btn-start" type="button">Start position</button>
+        <button id="btn-undo" type="button">Undo</button>
+        <button id="btn-flip" type="button">Flip board</button>
+      </div>
+      <form id="fen-form" class="fen-form">
+        <label for="fen-input">FEN</label>
+        <div class="fen-row">
+          <input id="fen-input" type="text" spellcheck="false" autocomplete="off">
+          <button type="submit">Load</button>
+        </div>
+      </form>
+      <p class="error" id="board-error" role="alert"></p>
+    </section>
+
+    <section class="analysis-col">
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Engine analysis</h2>
+          <div class="engine-opts">
+            <label for="depth">Depth</label>
+            <select id="depth">
+              <option value="15">15</option>
+              <option value="20">20</option>
+              <option value="25" selected>25</option>
+            </select>
+            <button id="btn-analyse" class="primary" type="button">Analyse</button>
+          </div>
+        </div>
+        <div id="engine-meta" class="meta"></div>
+        <ol id="candidates" class="candidates"></ol>
+        <p class="error" id="engine-error" role="alert"></p>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Coach explanation</h2>
+          <button id="btn-explain" type="button" disabled>Explain</button>
+        </div>
+        <p class="note">Written by a local model from the engine lines above. Not yet fact-checked: verify anything surprising against the lines.</p>
+        <div id="explanation" class="explanation"></div>
+        <p class="error" id="explain-error" role="alert"></p>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/app.js?v=2"></script>
+</body>
+</html>
